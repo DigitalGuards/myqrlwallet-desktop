@@ -176,6 +176,8 @@ else
   CSP_SERVER_URL="${VITE_SERVER_URL_DEVELOPMENT}"
   CSP_EXPLORER_URL="${VITE_EXPLORER_URL_DEVELOPMENT}"
 fi
+# The mainnet explorer URL is validated here and stays out of the policy: the
+# response-header policy from src/main/config.ts does not list it.
 CSP_MAINNET_EXPLORER_URL=''
 if [[ "${QRL_NET_NETWORK_PROFILE}" == "mainnet" ]]; then
   CSP_MAINNET_EXPLORER_URL="${VITE_MAINNET_EXPLORER_URL:-}"
@@ -204,35 +206,33 @@ function parseOrigin(raw, label) {
   if (!ok) {
     throw new Error(`${label} URL must use https or loopback http`);
   }
-  if (/[\s;,'"]/.test(parsed.host)) {
+  if (/[\s;,'"*]/.test(parsed.host)) {
     throw new Error(`${label} host contains characters forbidden in CSP`);
   }
   return {
     httpOrigin: `${parsed.protocol}//${parsed.host}`,
-    wsOrigin: `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}`,
     host: parsed.host,
   };
 }
 
 const server = parseOrigin(serverRaw, 'server');
+// The server is named https and wss, loopback included:
+// src/main/config.ts rendererServerOrigin() names the image origin of the
+// response-header policy that way.
+const serverOrigin = `https://${server.host}`;
 const explorer = parseOrigin(explorerRaw, 'explorer');
 const connectSources = [
   "'self'",
-  server.httpOrigin,
-  server.wsOrigin,
+  serverOrigin,
+  `wss://${server.host}`,
   'https://qrlwallet.com',
   'wss://qrlwallet.com',
   explorer.httpOrigin,
 ];
-if (mainnetExplorerRaw) {
-  const mainnetExplorer = parseOrigin(mainnetExplorerRaw, 'mainnet explorer');
-  if (!connectSources.includes(mainnetExplorer.httpOrigin)) {
-    connectSources.push(mainnetExplorer.httpOrigin);
-  }
-}
+if (mainnetExplorerRaw) parseOrigin(mainnetExplorerRaw, 'mainnet explorer');
 const csp =
   `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; ` +
-  `connect-src ${connectSources.join(' ')}; img-src 'self' data: ${server.httpOrigin}; ` +
+  `connect-src ${connectSources.join(' ')}; img-src 'self' data: ${serverOrigin}; ` +
   `media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'`;
 process.stdout.write(`${server.host}\n${csp}`);
 NODE

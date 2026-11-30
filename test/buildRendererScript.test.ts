@@ -18,6 +18,12 @@ import type { TestContext } from 'node:test';
 
 const SOURCE_SCRIPT = resolve('scripts/build-renderer.sh');
 
+/** The meta policy dev ships for the default production and staging builds, byte for byte. */
+const defaultCsp = (backend: string): string =>
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://${backend} wss://${backend} https://qrlwallet.com wss://qrlwallet.com https://shorscan.com; img-src 'self' data: https://${backend}; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'`;
+const DEFAULT_PRODUCTION_CSP = defaultCsp('qrlwallet.com');
+const DEFAULT_STAGING_CSP = defaultCsp('dev.qrlwallet.com');
+
 function policyDirectives(policy: string): Map<string, string[]> {
   return new Map(
     policy.split(';').map((directive) => {
@@ -203,9 +209,10 @@ test('renderer build inserts the desktop CSP when the frontend meta tag is absen
   assert.match(rendererHtml, /script-src 'self' 'wasm-unsafe-eval'/);
 });
 
-for (const mode of ['production', 'development']) {
-  for (const custom of [false, true]) {
-    test(`renderer ${mode} CSP matches the response policy (${custom ? 'custom' : 'default'} hosts)`, (t) => {
+for (const mode of ['production', 'development'] as const) {
+  for (const hosts of ['default', 'custom', 'loopback'] as const) {
+    const custom = hosts === 'custom';
+    test(`renderer ${mode} CSP matches the response policy (${hosts} hosts)`, (t) => {
       const fixture = makeFixture(t);
       const binDir = join(fixture.root, 'bin');
       mkdirSync(fixture.frontendDir, { recursive: true });
@@ -214,8 +221,16 @@ for (const mode of ['production', 'development']) {
       writeMockNpm(binDir);
       const env = {
         VITE_NODE_ENV: mode,
-        VITE_SERVER_URL_PRODUCTION: custom ? 'https://wallet.example/custom-api' : '',
-        VITE_SERVER_URL_DEVELOPMENT: custom ? 'https://staging.example/custom-api' : '',
+        VITE_SERVER_URL_PRODUCTION: custom
+          ? 'https://wallet.example/custom-api'
+          : hosts === 'loopback'
+            ? 'http://127.0.0.1:3000/api'
+            : '',
+        VITE_SERVER_URL_DEVELOPMENT: custom
+          ? 'https://staging.example/custom-api'
+          : hosts === 'loopback'
+            ? 'http://localhost:3001/api'
+            : '',
         VITE_EXPLORER_URL_PRODUCTION: custom ? 'https://explorer.example' : '',
         VITE_EXPLORER_URL_DEVELOPMENT: custom ? 'https://explorer.example' : '',
         NPM_CALL_LOG: join(fixture.root, 'npm-calls.log'),
@@ -234,14 +249,16 @@ for (const mode of ['production', 'development']) {
       assert.deepEqual(headerDirectives.get('frame-ancestors'), ["'none'"]);
       headerDirectives.delete('frame-ancestors'); // Unsupported in meta policies.
       assert.deepEqual(headerDirectives, metaDirectives);
-      const backend = custom
-        ? mode === 'production'
-          ? 'https://wallet.example'
-          : 'https://staging.example'
-        : mode === 'production'
-          ? 'https://qrlwallet.com'
-          : 'https://dev.qrlwallet.com';
+      const backend = {
+        default: { production: 'https://qrlwallet.com', development: 'https://dev.qrlwallet.com' },
+        custom: { production: 'https://wallet.example', development: 'https://staging.example' },
+        // src/main/config.ts rendererServerOrigin() names every backend https.
+        loopback: { production: 'https://127.0.0.1:3000', development: 'https://localhost:3001' },
+      }[hosts][mode];
       assert.deepEqual(metaDirectives.get('img-src'), ["'self'", 'data:', backend]);
+      if (hosts === 'default') {
+        assert.equal(meta, mode === 'production' ? DEFAULT_PRODUCTION_CSP : DEFAULT_STAGING_CSP);
+      }
       assert.deepEqual(metaDirectives.get('worker-src'), ["'self'"]);
       assert.match(html, /http-equiv="X-DNS-Prefetch-Control" content="off"/);
       assert.deepEqual(
@@ -462,7 +479,35 @@ test('renderer build rejects invalid or CSP-injecting server and explorer URLs',
   }
 });
 
-test('renderer build strips duplicate CSP meta tags and includes mainnet explorer when configured', (t) => {
+test('renderer build rejects a wildcard host', (t) => {
+  const fixture = makeFixture(t);
+  pinMainnet(fixture.desktopDir);
+  const binDir = join(fixture.root, 'bin');
+  const callLog = join(fixture.root, 'npm-calls.log');
+  mkdirSync(fixture.frontendDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(fixture.frontendDir, 'package-lock.json'), '{}\n');
+  writeMockNpm(binDir);
+
+  for (const [badEnv, label] of [
+    [{ VITE_SERVER_URL_PRODUCTION: 'https://*.example.com/api' }, 'server'],
+    [{ VITE_EXPLORER_URL_PRODUCTION: 'https://*.shorscan.com' }, 'explorer'],
+    [
+      { QRL_NETWORK_PROFILE: 'mainnet', VITE_MAINNET_EXPLORER_URL: 'https://*.shorscan.com' },
+      'mainnet explorer',
+    ],
+  ] as const) {
+    const result = runScript(fixture.scriptPath, binDir, { NPM_CALL_LOG: callLog, ...badEnv });
+    assert.notEqual(result.status, 0, JSON.stringify(badEnv));
+    assert.ok(
+      result.stderr.includes(`${label} host contains characters forbidden in CSP`),
+      result.stderr,
+    );
+  }
+  assert.equal(existsSync(callLog), false, 'npm never ran');
+});
+
+test('renderer build strips duplicate CSP meta tags and keeps the mainnet explorer out of the CSP', (t) => {
   const fixture = makeFixture(t);
   pinMainnet(fixture.desktopDir);
   const binDir = join(fixture.root, 'bin');
@@ -490,5 +535,18 @@ fi
   const html = readFileSync(join(fixture.desktopDir, 'out/renderer/index.html'), 'utf8');
   assert.equal(html.match(/http-equiv="Content-Security-Policy"/g)?.length, 1);
   assert.doesNotMatch(html, /default-src \*/);
-  assert.match(html, /https:\/\/mainnet\.shorscan\.com/);
+  // The response-header policy (src/main/config.ts) does not list it either.
+  assert.doesNotMatch(html, /mainnet\.shorscan\.com/);
+  assert.equal(
+    /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1],
+    DEFAULT_PRODUCTION_CSP,
+  );
+
+  // The URL is still validated.
+  const invalid = runScript(fixture.scriptPath, binDir, {
+    QRL_NETWORK_PROFILE: 'mainnet',
+    VITE_MAINNET_EXPLORER_URL: 'http://remote.example',
+  });
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /mainnet explorer URL must use https or loopback http/);
 });

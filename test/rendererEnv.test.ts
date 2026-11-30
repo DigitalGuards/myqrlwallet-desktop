@@ -189,3 +189,14 @@ test('a pinned mainnet build lists only mainnet and keeps the testnet block', (t
   );
   assert.ok(staging.lines.includes('VITE_MAINNET_SERVER_URL=https://dev.qrlwallet.com/api'));
 });
+
+test('a mainnet explorer URL leaves the desktop CSP unchanged', (t) => {
+  const script = pinnedMainnetFixture(t);
+  const result = printEnv(script, {
+    QRL_NETWORK_PROFILE: 'mainnet',
+    VITE_MAINNET_EXPLORER_URL: 'https://mainnet.shorscan.com',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.lines.includes('VITE_MAINNET_EXPLORER_URL=https://mainnet.shorscan.com'));
+  assert.equal(result.lines.at(-1), csp('qrlwallet.com'));
+});
