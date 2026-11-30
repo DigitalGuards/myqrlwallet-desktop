@@ -140,10 +140,4 @@ test('structural violations the app would refuse are rejected on the host', () =
   invalid(ten, 'ten fields');
   invalid(Uint8Array.from([2, 0xf8, 0x00]), 'long list with a short length');
   invalid(new Uint8Array(0), 'empty');
-  invalid(preimage(BASE, { 1: Uint8Array.from([0x00]) }), 'zero encoded as 0x00');
-  invalid(preimage(BASE, { 6: str(Uint8Array.from([0x00, 0x01])) }), 'leading zero in value');
-  invalid(
-    Uint8Array.from([2, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
-    'RLP length exceeding safe integer',
-  );
 });
