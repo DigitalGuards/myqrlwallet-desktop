@@ -4,11 +4,22 @@
  */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { isRecord } from '../src/shared/guards';
 
 const require = createRequire(import.meta.url);
@@ -73,51 +84,248 @@ test('electron-builder.yml excludes env files, keys, certificates, logs, and sta
   }
 });
 
-test('ensure-win-napi verifies lockfile SHA-512 integrity and installs with --ignore-scripts', async (t) => {
+const X64_BINDING = '@node-rs/argon2-win32-x64-msvc';
+const ARM64_BINDING = '@node-rs/argon2-win32-arm64-msvc';
+const TARBALLS: Record<string, Buffer> = {
+  [X64_BINDING]: Buffer.from('fake-x64-tarball'),
+  [ARM64_BINDING]: Buffer.from('fake-arm64-tarball'),
+};
+const MAX_TARBALL_BYTES = 32 * 1024 * 1024;
+const sri = (buf: Buffer): string =>
+  `sha512-${crypto.createHash('sha512').update(buf).digest('base64')}`;
+const urlOf = (input: string | URL | Request): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+const tarballFor = (url: string): Buffer => {
+  const buf = TARBALLS[url.includes('x64') ? X64_BINDING : ARM64_BINDING];
+  assert.ok(buf);
+  return buf;
+};
+const noNpm = (): Buffer => {
+  throw new Error('npm must not run');
+};
+
+function writeManifest(root: string, pkg: string, version: string): void {
+  const dir = path.join(root, 'node_modules', ...pkg.split('/'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pkg, version }));
+}
+
+function lockEntry(pkg: string, resolved?: string) {
+  const short = pkg === X64_BINDING ? 'x64' : 'arm64';
+  const buf = TARBALLS[pkg];
+  assert.ok(buf);
+  return {
+    version: '2.0.2',
+    resolved:
+      resolved ?? `https://registry.npmjs.org/${pkg}/-/argon2-win32-${short}-msvc-2.0.2.tgz`,
+    integrity: sri(buf),
+  };
+}
+
+function writeLock(root: string, packages: Record<string, unknown>): void {
+  writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify({ packages }));
+}
+
+/** A repository root whose Windows bindings are missing and must be downloaded. */
+function missingBindingsRoot(t: TestContext, resolved?: string): string {
   const root = mkdtempSync(path.join(tmpdir(), 'qrl-ensure-win-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeManifest(root, '@node-rs/argon2', '2.0.2');
+  writeLock(root, {
+    [`node_modules/${X64_BINDING}`]: lockEntry(X64_BINDING, resolved),
+    [`node_modules/${ARM64_BINDING}`]: lockEntry(ARM64_BINDING, resolved),
+  });
+  return root;
+}
 
-  const argon2Dir = path.join(root, 'node_modules', '@node-rs', 'argon2');
-  mkdirSync(argon2Dir, { recursive: true });
-  writeFileSync(path.join(argon2Dir, 'package.json'), JSON.stringify({ version: '2.0.2' }));
+/** Runs a copy of the script as the release recipe does and returns its exit status. */
+function runEnsureWinScript(root: string) {
+  mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  const script = path.join(root, 'scripts', 'ensure-win-napi.cjs');
+  copyFileSync(path.resolve('scripts/ensure-win-napi.cjs'), script);
+  return spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
+}
 
-  const x64Tarball = Buffer.from('fake-x64-tarball');
-  const arm64Tarball = Buffer.from('fake-arm64-tarball');
-  const sri = (buf: Buffer): string =>
-    `sha512-${crypto.createHash('sha512').update(buf).digest('base64')}`;
+test(
+  'ensure-win-napi exits 0 without a download when both bindings match the lock',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'qrl-ensure-win-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    // No @node-rs/argon2 manifest and no resolved URLs: the check needs neither.
+    writeLock(root, {
+      [`node_modules/${X64_BINDING}`]: { version: '2.0.2' },
+      [`node_modules/${ARM64_BINDING}`]: { version: '2.0.2' },
+    });
+    writeManifest(root, X64_BINDING, '2.0.2');
+    writeManifest(root, ARM64_BINDING, '2.0.2');
+    const result = runEnsureWinScript(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Windows argon2 bindings already present/);
+    assert.doesNotMatch(result.stdout, /downloading/);
+  },
+);
 
-  writeFileSync(
-    path.join(root, 'package-lock.json'),
-    JSON.stringify({
-      packages: {
-        'node_modules/@node-rs/argon2-win32-x64-msvc': {
-          version: '2.0.2',
-          resolved: 'https://registry.npmjs.org/@node-rs/argon2-win32-x64-msvc/-/x64.tgz',
-          integrity: sri(x64Tarball),
-        },
-        'node_modules/@node-rs/argon2-win32-arm64-msvc': {
-          version: '2.0.2',
-          resolved: 'https://registry.npmjs.org/@node-rs/argon2-win32-arm64-msvc/-/arm64.tgz',
-          integrity: sri(arm64Tarball),
-        },
+test(
+  'ensure-win-napi accepts present bindings at the argon2 version when the lock has no entry',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'qrl-ensure-win-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeLock(root, {});
+    writeManifest(root, '@node-rs/argon2', '2.0.2');
+    writeManifest(root, X64_BINDING, '2.0.2');
+    writeManifest(root, ARM64_BINDING, '2.0.2');
+    const result = runEnsureWinScript(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Windows argon2 bindings already present/);
+  },
+);
+
+test(
+  'ensure-win-napi fails clearly when a binding is missing and the lock has no entry for it',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'qrl-ensure-win-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeLock(root, { [`node_modules/${ARM64_BINDING}`]: lockEntry(ARM64_BINDING) });
+    writeManifest(root, '@node-rs/argon2', '2.0.2');
+    writeManifest(root, ARM64_BINDING, '2.0.2');
+    const result = runEnsureWinScript(root);
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /package-lock\.json has no entry for @node-rs\/argon2-win32-x64-msvc/,
+    );
+    assert.doesNotMatch(result.stdout, /downloading/);
+  },
+);
+
+test('ensure-win-napi downloads only from https://registry.npmjs.org', async (t) => {
+  for (const resolved of [
+    'https://evil.example/argon2.tgz',
+    'http://registry.npmjs.org/argon2.tgz',
+    'https://registry.npmjs.org.evil.example/argon2.tgz',
+    'https://registry.npmjs.org:8443/argon2.tgz',
+  ]) {
+    const root = missingBindingsRoot(t, resolved);
+    await assert.rejects(
+      ensureWinMod.ensureWinBindings({
+        repoRoot: root,
+        platform: 'linux',
+        fetchImpl: () => Promise.reject(new Error('fetch must not run')),
+        execFile: noNpm,
+      }),
+      /resolved URL must be on https:\/\/registry\.npmjs\.org/,
+      resolved,
+    );
+  }
+});
+
+test('ensure-win-napi refuses a redirect', async (t) => {
+  const server = createServer((req, res) => {
+    if (req.url === '/x64' || req.url === '/arm64') {
+      res.writeHead(302, { location: `${req.url}/body` });
+      res.end();
+      return;
+    }
+    res.end(tarballFor(req.url ?? ''));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const root = missingBindingsRoot(t);
+  const fetched: string[] = [];
+  await assert.rejects(
+    ensureWinMod.ensureWinBindings({
+      repoRoot: root,
+      platform: 'linux',
+      // The real fetch with the script's own options, against a loopback server
+      // that redirects to the correct bytes.
+      fetchImpl: (input, init) => {
+        const target = `http://127.0.0.1:${address.port}/${urlOf(input).includes('x64') ? 'x64' : 'arm64'}`;
+        fetched.push(target);
+        return fetch(target, init);
       },
+      execFile: noNpm,
     }),
+    /unexpected redirect/,
   );
+  assert.equal(fetched.length, 1);
+});
+
+test('ensure-win-napi refuses a Content-Length above 32 MiB', async (t) => {
+  const root = missingBindingsRoot(t);
+  await assert.rejects(
+    ensureWinMod.ensureWinBindings({
+      repoRoot: root,
+      platform: 'linux',
+      fetchImpl: (input) =>
+        Promise.resolve(
+          new Response(tarballFor(urlOf(input)), {
+            status: 200,
+            headers: { 'content-length': String(MAX_TARBALL_BYTES + 1) },
+          }),
+        ),
+      execFile: noNpm,
+    }),
+    /over the 33554432 byte limit/,
+  );
+});
+
+test('ensure-win-napi stops reading a body past 32 MiB', async (t) => {
+  const root = missingBindingsRoot(t);
+  const chunk = new Uint8Array(1024 * 1024);
+  const chunks = MAX_TARBALL_BYTES / chunk.byteLength + 8;
+  let pulls = 0;
+  await assert.rejects(
+    ensureWinMod.ensureWinBindings({
+      repoRoot: root,
+      platform: 'linux',
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                pulls += 1;
+                if (pulls > chunks) controller.close();
+                else controller.enqueue(chunk);
+              },
+            }),
+            { status: 200 },
+          ),
+        ),
+      execFile: noNpm,
+    }),
+    /over the 33554432 byte limit/,
+  );
+  assert.ok(pulls <= MAX_TARBALL_BYTES / chunk.byteLength + 2, `pulled ${pulls} chunks`);
+});
+
+test('ensure-win-napi verifies lockfile SHA-512 integrity and installs with --ignore-scripts', async (t) => {
+  const root = missingBindingsRoot(t);
+  // A binding at another version than the lock names is replaced too.
+  writeManifest(root, X64_BINDING, '2.0.1');
 
   const execCalls: { file: string; args: readonly string[]; cwd?: string | undefined }[] = [];
+  const fetched: string[] = [];
   await ensureWinMod.ensureWinBindings({
     repoRoot: root,
     platform: 'linux',
     fetchImpl: (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const buf = url.includes('x64') ? x64Tarball : arm64Tarball;
-      return Promise.resolve(new Response(buf, { status: 200 }));
+      fetched.push(urlOf(input));
+      return Promise.resolve(new Response(tarballFor(urlOf(input)), { status: 200 }));
     },
     execFile: (file, args, options) => {
       execCalls.push({ file, args, cwd: options.cwd });
       return Buffer.alloc(0);
     },
   });
+  assert.equal(fetched.length, 2);
 
   assert.equal(execCalls.length, 1);
   const call = execCalls[0];
