@@ -25,6 +25,102 @@ export class RpcTransportError extends Error {}
 
 export class RpcIdentityError extends Error {}
 
+export class FeeQuoteOutOfPolicyError extends Error {
+  constructor(readonly reason: string) {
+    // The web wallet's sentence (feePolicy.ts in the frontend), word for word.
+    super(
+      'The network fee quoted for this transaction is far above what this network normally charges, so the wallet stopped. Try again in a moment, and tell us if it keeps happening.',
+    );
+    this.name = 'FeeQuoteOutOfPolicyError';
+  }
+}
+
+const GPLANCK = 1_000_000_000n;
+export const MAX_TIP_OVER_BASE_FEE = 20n;
+export const MIN_TIP_ALLOWANCE = 50n * GPLANCK;
+export const MAX_FEE_OVER_BASE_FEE = 10n;
+export const ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS = 1_000n * GPLANCK;
+export const ABSOLUTE_MAX_FEE_PER_GAS = 10_000n * GPLANCK;
+
+export interface FeeQuoteLimits {
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
+  readonly baseFeePerGas?: bigint | undefined;
+}
+
+export function feeQuoteViolation(quote: FeeQuoteLimits): string | null {
+  if (quote.maxPriorityFeePerGas < 0n || quote.maxFeePerGas < 0n) {
+    return 'a fee is negative';
+  }
+  if (quote.maxPriorityFeePerGas > quote.maxFeePerGas) {
+    return 'the tip is above the maximum fee';
+  }
+  if (quote.maxPriorityFeePerGas > ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS) {
+    return `the tip ${quote.maxPriorityFeePerGas.toString(10)} exceeds the absolute ceiling ${ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS.toString(10)}`;
+  }
+  if (quote.maxFeePerGas > ABSOLUTE_MAX_FEE_PER_GAS) {
+    return `the maximum fee ${quote.maxFeePerGas.toString(10)} exceeds the absolute ceiling ${ABSOLUTE_MAX_FEE_PER_GAS.toString(10)}`;
+  }
+  const baseFee = quote.baseFeePerGas;
+  if (baseFee === undefined) return null;
+  const relativeTip = baseFee * MAX_TIP_OVER_BASE_FEE;
+  const tipAllowance = relativeTip > MIN_TIP_ALLOWANCE ? relativeTip : MIN_TIP_ALLOWANCE;
+  if (quote.maxPriorityFeePerGas > tipAllowance) {
+    return `the tip ${quote.maxPriorityFeePerGas.toString(10)} exceeds ${tipAllowance.toString(10)} at base fee ${baseFee.toString(10)}`;
+  }
+  const feeAllowance = baseFee * MAX_FEE_OVER_BASE_FEE + tipAllowance;
+  if (quote.maxFeePerGas > feeAllowance) {
+    return `the maximum fee ${quote.maxFeePerGas.toString(10)} exceeds ${feeAllowance.toString(10)} at base fee ${baseFee.toString(10)}`;
+  }
+  return null;
+}
+
+export function assertFeeQuoteWithinPolicy(quote: FeeQuoteLimits): void {
+  const violation = feeQuoteViolation(quote);
+  if (violation !== null) throw new FeeQuoteOutOfPolicyError(violation);
+}
+
+const MAX_RPC_RESPONSE_BYTES = 2 * 1024 * 1024;
+// A transaction hash of 32 bytes, or of 64 bytes as the chain moves to them.
+const TX_HASH_RE = /^0x(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{128})$/;
+
+async function readBoundedText(res: Response, maxBytes: number): Promise<string> {
+  const contentLength = res.headers.get('content-length');
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new Error(`response body exceeds ${maxBytes} bytes`);
+    }
+  }
+  const body = res.body;
+  if (!body) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new Error(`response body exceeds ${maxBytes} bytes`);
+    }
+    return text;
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`response body exceeds ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
 /** Pull a usable detail (ECONNRESET, ETIMEDOUT, ...) out of undici's opaque
  * "TypeError: fetch failed" wrapper so the surfaced error names the problem. */
 function transportDetail(err: unknown): string {
@@ -43,13 +139,15 @@ let rpcId = 0;
 /** One JSON-RPC call; the result is node output and stays `unknown` until a caller validates it. */
 async function rpcCallOn(url: string, method: string, params: unknown[]): Promise<unknown> {
   const host = new URL(url).host;
+  const id = ++rpcId;
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }),
-      // The signer, not main, never makes RPC calls; this is main's proxy.
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      redirect: 'error',
+      // Main proxies RPC calls while the signer stays offline.
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
@@ -59,15 +157,28 @@ async function rpcCallOn(url: string, method: string, params: unknown[]): Promis
   }
   // A non-2xx here is a gateway/proxy-level failure (JSON-RPC rejections come
   // back as 200 + error body), so it counts as transport too.
-  if (!res.ok) throw new RpcTransportError(`rpc ${method}: ${host} http ${res.status}`);
+  if (!res.ok) {
+    void res.body?.cancel().catch(() => undefined);
+    throw new RpcTransportError(`rpc ${method}: ${host} http ${res.status}`);
+  }
+  let rawText: string;
+  try {
+    rawText = await readBoundedText(res, MAX_RPC_RESPONSE_BYTES);
+  } catch (err) {
+    throw new RpcTransportError(
+      `rpc ${method}: ${host} response failed (${transportDetail(err)})`,
+      {
+        cause: err,
+      },
+    );
+  }
   let body: unknown;
   try {
-    body = await res.json();
+    body = JSON.parse(rawText);
   } catch {
     // A 200 whose body is not JSON is a gateway/interstitial (a Cloudflare
-    // challenge or error page on the CF-fronted proxy), NOT a node answer:
-    // classify it as transport so reads fail over and a broadcast retries the
-    // secondary instead of surfacing a raw "Unexpected token '<'" to the user.
+    // challenge or error page on the CF-fronted proxy): classify it as
+    // transport so reads fail over and a broadcast retries the secondary.
     throw new RpcTransportError(`rpc ${method}: ${host} returned a non-JSON body`);
   }
   // A genuine JSON-RPC error means a node ANSWERED and refused: surface it (a
@@ -80,8 +191,14 @@ async function rpcCallOn(url: string, method: string, params: unknown[]): Promis
     const message = isRecord(rpcError) ? rpcError['message'] : undefined;
     throw new Error(`rpc ${method}: ${typeof message === 'string' ? message : 'unknown error'}`);
   }
-  // 200 with neither result nor error is a malformed envelope (proxy noise),
-  // not a node answer: treat as transport so it fails over like a non-JSON body.
+  // Checked after the error object: an error answer keeps its classification
+  // whatever its id (an upstream error can carry id null), so a rejected
+  // broadcast is never retried on the secondary.
+  if (body['id'] !== id) {
+    throw new RpcTransportError(`rpc ${method}: ${host} returned a mismatched response id`);
+  }
+  // 200 with neither result nor error is a malformed envelope (proxy noise):
+  // treat as transport so it fails over like a non-JSON body.
   const result = body['result'];
   if (result === undefined) {
     throw new RpcTransportError(`rpc ${method}: ${host} returned no result`);
@@ -159,7 +276,11 @@ export async function getBalance(address: string): Promise<string> {
 
 async function getTransactionCount(address: string): Promise<number> {
   const hex = await rpcReadQuantity('qrl_getTransactionCount', [address, 'pending']);
-  return Number(hexToBigInt(hex));
+  const nonce = hexToBigInt(hex);
+  if (nonce > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error('rpc qrl_getTransactionCount: nonce exceeds safe integer range');
+  }
+  return Number(nonce);
 }
 
 async function getGasPrice(): Promise<bigint> {
@@ -237,12 +358,18 @@ async function quoteFees(level: FeeLevel, latestBlock: Promise<LatestBlock>): Pr
     if (typeof baseFee !== 'string' || !QUANTITY_RE.test(baseFee)) {
       throw new Error('rpc qrl_getBlockByNumber: latest block reported no usable base fee');
     }
-    return marketFees(hexToBigInt(tip), hexToBigInt(baseFee), level);
+    const baseFeeBig = hexToBigInt(baseFee);
+    const quote = marketFees(hexToBigInt(tip), baseFeeBig, level);
+    assertFeeQuoteWithinPolicy({ ...quote, baseFeePerGas: baseFeeBig });
+    return quote;
   } catch (err) {
+    if (err instanceof FeeQuoteOutOfPolicyError) throw err;
     logConsole.warn(
       `fees: fee-market quote unavailable, using gasPrice tiers (${err instanceof Error ? err.message : 'unknown error'})`,
     );
-    return applyFeeLevel(await getGasPrice(), level);
+    const quote = applyFeeLevel(await getGasPrice(), level);
+    assertFeeQuoteWithinPolicy(quote);
+    return quote;
   }
 }
 
@@ -306,8 +433,9 @@ function blockGasLimit(block: LatestBlock): bigint {
  * Resolve the gas limit for a build, and report the estimate it was compared
  * against so main can remember it for the trusted confirm window.
  *
- * With no dApp-requested limit this is exactly the historical behaviour: the
- * node's estimate with a 1.2x buffer, uncapped. With one, the result is the
+ * With no dApp-requested limit the result is the node's estimate with a 1.2x
+ * buffer, clamped to the latest block's gas limit; when that block cannot be
+ * read, the buffered estimate is used as it is. With one, the result is the
  * LARGER of the request and the estimate, with both bounded by the latest
  * block's gas limit:
  *
@@ -331,7 +459,19 @@ async function resolveGasLimit(
   latestBlock: Promise<LatestBlock>,
 ): Promise<{ gas: bigint; estimated: bigint }> {
   const estimated = await estimateGas(req, data, fees);
-  if (req.gas === undefined) return { gas: estimated, estimated };
+  if (estimated <= 0n) {
+    throw new Error('rpc qrl_estimateGas: node returned a zero gas estimate');
+  }
+  if (req.gas === undefined) {
+    let ceiling: bigint | null = null;
+    try {
+      ceiling = blockGasLimit(await latestBlock);
+    } catch {
+      /* ordinary sends tolerate an unavailable latest block */
+    }
+    const gas = ceiling !== null && estimated > ceiling ? ceiling : estimated;
+    return { gas, estimated };
+  }
   const requested = BigInt(req.gas);
   // The fee quote tolerates a failed block read by falling back; the ceiling
   // never does, so a failed read fails the build here.
@@ -413,8 +553,24 @@ export async function sendRawTransaction(
     await assertEndpointIdentity(url);
     try {
       const hash = await rpcCallOn(url, 'qrl_sendRawTransaction', [rawTx]);
-      if (typeof hash !== 'string') {
-        throw new Error(`rpc qrl_sendRawTransaction: ${new URL(url).host} returned no hash`);
+      if (typeof hash !== 'string' || !TX_HASH_RE.test(hash)) {
+        throw new Error(
+          `rpc qrl_sendRawTransaction: ${new URL(url).host} returned an invalid hash`,
+        );
+      }
+      // The node has accepted the transaction by now, so a hash that differs
+      // from the local one must not fail the send: an error here would lead
+      // the user to send again. Same length: keep the locally computed hash.
+      // Different lengths (a 64-byte chain hash against the local 32-byte
+      // one): keep the node's.
+      if (
+        expectedHash?.length === hash.length &&
+        hash.toLowerCase() !== expectedHash.toLowerCase()
+      ) {
+        logConsole.warn(
+          `rpc qrl_sendRawTransaction: ${new URL(url).host} returned a different transaction hash; using the locally computed hash`,
+        );
+        return { transactionHash: expectedHash };
       }
       return { transactionHash: hash };
     } catch (err) {

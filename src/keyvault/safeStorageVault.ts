@@ -14,7 +14,11 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { safeStorage } from 'electron';
+import { isQrlAddress } from '../shared/address';
+import { errorCode } from '../shared/guards';
 import type { KeyVault } from './index';
+
+let tmpSeq = 0;
 
 export class SafeStorageVault implements KeyVault {
   readonly label = 'OS safeStorage (no Touch ID; same-user readable)';
@@ -23,8 +27,14 @@ export class SafeStorageVault implements KeyVault {
   constructor(private readonly dir: string) {}
 
   private file(account: string): string {
-    // account is a validated Q-address; safe as a filename component.
-    return path.join(this.dir, `kek-${account}.bin`);
+    if (!isQrlAddress(account)) throw new Error('invalid wallet address');
+    return path.join(this.dir, `kek-${account.toLowerCase()}.bin`);
+  }
+
+  private legacyFile(account: string): string | null {
+    if (!isQrlAddress(account)) return null;
+    const lower = account.toLowerCase();
+    return account === lower ? null : path.join(this.dir, `kek-${account}.bin`);
   }
 
   isAvailable(): Promise<boolean> {
@@ -36,30 +46,65 @@ export class SafeStorageVault implements KeyVault {
   }
 
   async store(account: string, kekHex: string): Promise<void> {
+    const target = this.file(account);
     const enc = safeStorage.encryptString(kekHex);
-    await fs.mkdir(this.dir, { recursive: true });
-    await fs.writeFile(this.file(account), enc, { mode: 0o600 });
+    await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = `${target}.${process.pid}.${tmpSeq++}.tmp`;
+    const handle = await fs.open(tmp, 'w', 0o600);
+    try {
+      await handle.writeFile(enc);
+      await handle.sync();
+    } catch (err) {
+      await handle.close().catch(() => undefined);
+      await fs.unlink(tmp).catch(() => undefined);
+      throw err;
+    }
+    await handle.close();
+    try {
+      await fs.rename(tmp, target);
+    } catch (err) {
+      await fs.unlink(tmp).catch(() => undefined);
+      throw err;
+    }
   }
 
   async retrieve(account: string): Promise<string | null> {
-    try {
-      const enc = await fs.readFile(this.file(account));
-      return safeStorage.decryptString(enc);
-    } catch {
-      return null;
+    if (!isQrlAddress(account)) return null;
+    const candidates = [this.file(account)];
+    const legacy = this.legacyFile(account);
+    if (legacy) candidates.push(legacy);
+    for (const candidate of candidates) {
+      try {
+        const enc = await fs.readFile(candidate);
+        return safeStorage.decryptString(enc);
+      } catch (err) {
+        if (errorCode(err) === 'ENOENT') continue;
+        return null;
+      }
     }
+    return null;
   }
 
   async has(account: string): Promise<boolean> {
-    try {
-      await fs.access(this.file(account));
-      return true;
-    } catch {
-      return false;
+    if (!isQrlAddress(account)) return false;
+    const candidates = [this.file(account)];
+    const legacy = this.legacyFile(account);
+    if (legacy) candidates.push(legacy);
+    for (const candidate of candidates) {
+      try {
+        await fs.access(candidate);
+        return true;
+      } catch {
+        /* try legacy candidate if any */
+      }
     }
+    return false;
   }
 
   async delete(account: string): Promise<void> {
+    if (!isQrlAddress(account)) return;
     await fs.rm(this.file(account), { force: true });
+    const legacy = this.legacyFile(account);
+    if (legacy) await fs.rm(legacy, { force: true });
   }
 }

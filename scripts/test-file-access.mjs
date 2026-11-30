@@ -17,6 +17,18 @@ const profile = await mkdtemp(path.join(tmpdir(), 'desktop-file-access-'));
 const env = await isolatedEnvironment(profile);
 const created = [];
 let app;
+// app://unlock and app://settings carry their own policy from src/main/security.ts
+// buildNativeSurfaceContentSecurityPolicy: bundled same-origin assets, no network
+// beyond 'self' and no workers. The wallet keeps worker-src 'self'.
+const NATIVE_SURFACE_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'";
+// The same-origin control workers the native surface policy refuses.
+const NATIVE_SURFACE_REFUSED = [
+  'control-worker-classic',
+  'control-worker-module',
+  'control-shared-classic',
+  'control-shared-module',
+];
 
 // Runs unchanged in documents, inherited-origin iframes and all worker kinds.
 async function probe({ file, control, classic = false }) {
@@ -123,16 +135,22 @@ async function probe({ file, control, classic = false }) {
   return { origin: globalThis.location.origin, results };
 }
 
-function verify(result, name, origin) {
+function verify(result, name, origin, nativeSurface) {
   assert.equal(result.origin, origin, name);
   for (const operation of ['fetch', 'xhr', 'import']) {
     assert.equal(result.results[`control-${operation}`], 'loaded', name);
     assert.equal(result.results[`file-${operation}`], 'blocked', name);
   }
+  if (nativeSurface) {
+    for (const operation of NATIVE_SURFACE_REFUSED) {
+      assert.equal(result.results[operation], 'blocked', `${name}: ${operation}`);
+    }
+  }
   for (const [operation, state] of Object.entries(result.results)) {
+    const refused = nativeSurface && NATIVE_SURFACE_REFUSED.includes(operation);
     assert.equal(
       state,
-      operation.startsWith('control-') ? 'loaded' : 'blocked',
+      operation.startsWith('control-') && !refused ? 'loaded' : 'blocked',
       `${name}: ${operation}`,
     );
   }
@@ -141,8 +159,9 @@ function verify(result, name, origin) {
 
 async function surface(page, host, file, source = 'external') {
   const origin = `app://${host}`;
+  const nativeSurface = host !== 'wallet';
   const args = { file, control: `${origin}/file-access-control.js` };
-  verify(await page.evaluate(probe, args), `${host} ${source} document`, origin);
+  verify(await page.evaluate(probe, args), `${host} ${source} document`, origin, nativeSurface);
   await page.evaluate(() => {
     const frame = globalThis.document.createElement('iframe');
     frame.id = 'file-access-frame';
@@ -152,9 +171,49 @@ async function surface(page, host, file, source = 'external') {
   const iframe = await page.locator('#file-access-frame').elementHandle();
   const frame = await iframe.contentFrame();
   // about:srcdoc reports a null location.origin while inheriting its parent's security origin.
-  verify(await frame.evaluate(probe, args), `${host} ${source} iframe`, 'null');
+  verify(await frame.evaluate(probe, args), `${host} ${source} iframe`, 'null', nativeSurface);
   await page.locator('#file-access-frame').evaluate((element) => element.remove());
   for (const kind of ['classic', 'module', 'shared-classic', 'shared-module']) {
+    if (nativeSurface) {
+      // worker-src 'none': the probe worker itself is refused, so no worker
+      // scope exists on this surface to load anything from.
+      const state = await page.evaluate(
+        ({ origin, kind }) =>
+          new Promise((resolve) => {
+            const shared = kind.startsWith('shared');
+            const options = {
+              type: kind.endsWith('module') ? 'module' : 'classic',
+              name: `file-access-${kind}`,
+            };
+            let instance;
+            try {
+              instance = shared
+                ? new globalThis.SharedWorker(`${origin}/file-access-probe.js`, options)
+                : new globalThis.Worker(`${origin}/file-access-probe.js`, options);
+            } catch {
+              resolve('refused');
+              return;
+            }
+            const port = shared ? instance.port : instance;
+            const timer = setTimeout(() => resolve('timed out'), 20000);
+            port.onmessage = () => {
+              clearTimeout(timer);
+              resolve('started');
+            };
+            instance.onerror = (event) => {
+              event.preventDefault();
+              clearTimeout(timer);
+              resolve('refused');
+            };
+            if (shared) port.start();
+            port.postMessage({ file: '', control: '' });
+          }),
+        { origin, kind },
+      );
+      assert.equal(state, 'refused', `${host} ${source} ${kind} worker`);
+      console.log(`${host} ${source} ${kind} worker: refused by worker-src 'none'`);
+      continue;
+    }
     const result = await page.evaluate(
       ({ origin, kind, args }) =>
         new Promise((resolve, reject) => {
@@ -183,7 +242,7 @@ async function surface(page, host, file, source = 'external') {
         }),
       { origin, kind, args: { ...args, classic: !kind.endsWith('module') } },
     );
-    verify(result, `${host} ${source} ${kind} worker`, origin);
+    verify(result, `${host} ${source} ${kind} worker`, origin, nativeSurface);
   }
   await page.evaluate((file) => {
     const frame = globalThis.document.createElement('iframe');
@@ -203,7 +262,8 @@ async function surface(page, host, file, source = 'external') {
   const headers = await page.evaluate(async () =>
     Object.fromEntries((await fetch(globalThis.location.href.split('#')[0])).headers),
   );
-  assert.match(headers['content-security-policy'], /worker-src 'self'/);
+  if (nativeSurface) assert.equal(headers['content-security-policy'], NATIVE_SURFACE_CSP);
+  else assert.match(headers['content-security-policy'], /worker-src 'self'/);
   assert.equal(headers['x-content-type-options'], 'nosniff');
   assert.equal(headers['x-dns-prefetch-control'], 'off');
   await page.evaluate((host) => {

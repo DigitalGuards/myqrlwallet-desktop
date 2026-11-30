@@ -77,8 +77,11 @@ function optionalString(o: Record<string, unknown>, key: string): string | undef
   return typeof v === 'string' ? v : null;
 }
 
+/** Largest delay accepted by Node.js setTimeout without 32-bit signed overflow. */
+export const MAX_TIMER_MS = 2_147_483_647;
+
 function isAutolockMs(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v) && v > 0;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_TIMER_MS;
 }
 
 /** Parse one inbound message into a SignerRequest, or null when it is not a

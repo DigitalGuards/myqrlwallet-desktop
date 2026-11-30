@@ -8,7 +8,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isAllowedExternalUrl, EXTERNAL_ALLOWLIST } from '../src/main/externalLinks';
+import {
+  isAllowedExternalUrl,
+  normalizeAllowedExternalUrl,
+  EXTERNAL_ALLOWLIST,
+} from '../src/main/externalLinks';
 
 test('allows trusted ecosystem hosts over https (exact + subdomain)', () => {
   assert.equal(isAllowedExternalUrl('https://shorscan.com/tx/0xabc'), true);
@@ -49,4 +53,14 @@ test('allowlist is non-empty and lowercase', () => {
   for (const domain of EXTERNAL_ALLOWLIST) {
     assert.equal(domain, domain.toLowerCase(), `${domain} should be lowercase`);
   }
+});
+
+test('rejects credential-bearing URLs and returns canonical href', () => {
+  assert.equal(isAllowedExternalUrl('https://user:pass@shorscan.com/tx/0x1'), false);
+  assert.equal(isAllowedExternalUrl('https://user@qrlwallet.com/'), false);
+  assert.equal(normalizeAllowedExternalUrl('https://user@shorscan.com/'), null);
+  assert.equal(
+    normalizeAllowedExternalUrl('https://SHORSCAN.COM/tx/0x1'),
+    'https://shorscan.com/tx/0x1',
+  );
 });

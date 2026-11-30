@@ -26,20 +26,31 @@ export const EXTERNAL_ALLOWLIST = [
 ];
 
 /**
- * True iff `url` is an https URL whose host is in EXTERNAL_ALLOWLIST, matched as
- * an exact host or a subdomain on a dot boundary (so `evil-shorscan.com` and
- * `shorscan.com.evil.test` are rejected). https is required so a compromised
- * renderer cannot use `shell.openExternal` to launch `file:`, a custom protocol
- * handler, or another dangerous scheme.
+ * Normalize and validate `url`. Returns the parsed canonical `https:` href when
+ * the URL carries no embedded credentials and its host is in EXTERNAL_ALLOWLIST
+ * (exact match or dot-bounded subdomain), or null otherwise.
  */
-export function isAllowedExternalUrl(url: string): boolean {
+export function normalizeAllowedExternalUrl(url: string): string | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return false;
+    return null;
   }
-  if (parsed.protocol !== 'https:') return false;
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
   const host = parsed.hostname.toLowerCase();
-  return EXTERNAL_ALLOWLIST.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  const allowed = EXTERNAL_ALLOWLIST.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  );
+  return allowed ? parsed.href : null;
+}
+
+/**
+ * True iff `url` is an https URL without embedded credentials whose host is in
+ * EXTERNAL_ALLOWLIST, matched as an exact host or a subdomain on a dot boundary
+ * (so `evil-shorscan.com` and `shorscan.com.evil.test` are rejected).
+ */
+export function isAllowedExternalUrl(url: string): boolean {
+  return normalizeAllowedExternalUrl(url) !== null;
 }

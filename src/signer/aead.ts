@@ -44,6 +44,9 @@ export function aesGcmDecrypt(env: AeadEnvelope, kek: Buffer): Buffer {
   if (kek.length !== AEAD.KEY_BYTES) {
     throw new Error('kek must be 32 bytes');
   }
+  if (env.iv.length !== AEAD.IV_BYTES || env.tag.length !== AEAD.TAG_BYTES) {
+    throw new AeadAuthError();
+  }
   const decipher = createDecipheriv('aes-256-gcm', kek, env.iv, { authTagLength: AEAD.TAG_BYTES });
   decipher.setAuthTag(env.tag);
   try {
