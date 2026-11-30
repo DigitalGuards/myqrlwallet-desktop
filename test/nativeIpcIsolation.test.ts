@@ -355,6 +355,17 @@ test('wallet preload inventory and native IPC isolation preserve their boundarie
     errorKey: 'unlock.incorrect',
   });
   assert.equal(win.isVisible(), false);
+  // While the native lock screen owns the display, sensitive wallet IPC
+  // lifecycle operations from the hidden renderer are refused.
+  for (const [channel, payload] of [
+    [IPC.UNLOCK, { password: 'correct' }],
+    [IPC.REMOVE_WALLET, { address: envelope('a').address }],
+    [IPC.SET_ACTIVE_WALLET, { address: envelope('a').address }],
+    [IPC.CREATE_WALLET, { password: 'correct' }],
+    [IPC.IMPORT_WALLET, { hexSeed: 'ab'.repeat(51), password: 'correct' }],
+  ] as const) {
+    await assert.rejects(invoke(channel, walletEvent, payload), /wallet is locked/, channel);
+  }
   assert.deepEqual(
     await invoke('unlock:submit', unlockEvent, {
       password: 'correct',

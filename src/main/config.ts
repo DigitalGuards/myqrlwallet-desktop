@@ -15,15 +15,61 @@ import type { QrlWalletNetwork } from '../shared/bridge';
  * the CSP is derived from exactly these origins so the renderer can reach the
  * configured RPC and nothing else.
  */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+function parseRpcEndpointUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    const allowedProtocol =
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname));
+    if (!allowedProtocol) return null;
+    return parsed.toString().replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function parseConnectOrigin(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    const secure = parsed.protocol === 'https:' || parsed.protocol === 'wss:';
+    const loopback =
+      (parsed.protocol === 'http:' || parsed.protocol === 'ws:') && isLoopbackHost(parsed.hostname);
+    if (!secure && !loopback) return null;
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One message per RPC URL variable that is set to a URL parseRpcEndpointUrl
+ * rejects. pinnedNetwork() throws the first, so main refuses to start with it
+ * (src/main/index.ts). A message names the variable and the rule and never the
+ * value, which may carry credentials.
+ */
+const rejectedRpcUrls: string[] = [];
+
+function rejectRpcUrl(name: string, hint = ''): void {
+  rejectedRpcUrls.push(
+    `${name} is set to a URL this wallet does not accept. Use https, or http on a loopback host (localhost, 127.0.0.1 or ::1), with no user name or password in the URL.${hint}`,
+  );
+}
+
 function envUrl(name: string, fallback: string): string {
   const v = process.env[name];
   if (!v) return fallback;
-  try {
-    // normalise + validate
-    return new URL(v).toString().replace(/\/$/, '');
-  } catch {
-    return fallback;
-  }
+  const parsed = parseRpcEndpointUrl(v);
+  if (parsed !== null) return parsed;
+  // A rejected value leaves no endpoint, and main refuses to start.
+  rejectRpcUrl(name);
+  return '';
 }
 
 /** Sentinels that explicitly DISABLE an optional endpoint (no failover). */
@@ -31,22 +77,19 @@ const DISABLE_TOKENS = new Set(['', 'none', 'off', 'disabled']);
 
 /**
  * An OPTIONAL endpoint: unset -> the default; explicitly blank/none/off ->
- * disabled (undefined); a valid URL -> that URL; set-but-malformed -> disabled
- * rather than silently re-defaulting. The last point matters: an operator who
- * points the primary at a private/local node must be able to turn the public
- * fallback OFF, and a typo must not silently leak a signed raw tx to the prod
- * proxy (or land it on a colliding chain id).
+ * disabled (undefined); a valid URL -> that URL; a set value parseRpcEndpointUrl
+ * rejects -> no endpoint, and main refuses to start, so a typo never silently
+ * leaks a signed raw tx to the prod proxy (or lands it on a colliding chain id).
  */
 function envUrlOptional(name: string, fallback: string | undefined): string | undefined {
   const v = process.env[name];
   if (v === undefined) return fallback;
   const trimmed = v.trim();
   if (DISABLE_TOKENS.has(trimmed.toLowerCase())) return undefined;
-  try {
-    return new URL(trimmed).toString().replace(/\/$/, '');
-  } catch {
-    return undefined;
-  }
+  const parsed = parseRpcEndpointUrl(trimmed);
+  if (parsed !== null) return parsed;
+  rejectRpcUrl(name, ' To disable failover, set it to off.');
+  return undefined;
 }
 
 /** Build profiles. QRL_NETWORK_PROFILE picks one when the app is BUILT; testnet is the default. */
@@ -117,7 +160,10 @@ export interface PinnedNetwork extends NetworkTableEntry {
   readonly genesisHash: string;
 }
 
-/** The build's network profile cannot run: it is unknown or its identity is not pinned. */
+/**
+ * The build's network profile cannot run: it is unknown, its identity is not
+ * pinned, or an RPC URL variable is set to a URL the wallet rejects.
+ */
 export class NetworkProfileError extends Error {}
 
 const GENESIS_HASH_RE = /^0x[0-9a-f]{64}$/;
@@ -307,11 +353,15 @@ const BUILD_ENTRY = buildTableEntry(BUILD_NETWORK_PROFILE);
 
 /**
  * The pinned network this build runs on. Throws NetworkProfileError when the
- * build's network has no pinned identity: main refuses to start on it
- * (src/main/index.ts), and RPC and signing refuse before any request.
+ * build's network has no pinned identity, or when QRL_RPC_URL or
+ * QRL_RPC_URL_SECONDARY is set to a URL the wallet rejects: main refuses to
+ * start on it (src/main/index.ts), and RPC and signing refuse before any
+ * request.
  */
 export function pinnedNetwork(): PinnedNetwork {
   if (SELECTION.network === null) throw new NetworkProfileError(SELECTION.error);
+  const rejectedRpcUrl = rejectedRpcUrls[0];
+  if (rejectedRpcUrl !== undefined) throw new NetworkProfileError(rejectedRpcUrl);
   return SELECTION.network;
 }
 
@@ -341,9 +391,26 @@ export const RPC_URL_SECONDARY = envUrlOptional(
  * with matching prod env vars (scripts/build-renderer.sh). Override with
  * QRL_FRONTEND_ORIGINS (space-separated) to repoint at the dev stack.
  */
+let frontendOriginsWarned = false;
+
 function frontendOrigins(): string[] {
   const fromEnv = process.env['QRL_FRONTEND_ORIGINS'];
-  if (fromEnv) return fromEnv.split(/\s+/).filter(Boolean);
+  if (fromEnv) {
+    const entries = fromEnv.split(/\s+/).filter(Boolean);
+    const origins = entries
+      .map(parseConnectOrigin)
+      .filter((origin): origin is string => origin !== null);
+    // Dropping an entry is the safe direction; say so once, by count only,
+    // because an entry may carry credentials. A process warning keeps this
+    // module free of runtime imports (scripts/build-renderer.sh runs it alone).
+    if (origins.length < entries.length && !frontendOriginsWarned) {
+      frontendOriginsWarned = true;
+      process.emitWarning(
+        `QRL_FRONTEND_ORIGINS: dropped ${entries.length - origins.length} entries. An origin must use https or wss, or http or ws on a loopback host, with no user name or password.`,
+      );
+    }
+    return origins;
+  }
   return [
     // prod backend: tx-history / token API, its websocket, and the
     // dApp-connect relay (same origin).
@@ -383,7 +450,10 @@ export function rendererServerOrigin(): string {
     ? process.env.VITE_SERVER_URL_PRODUCTION
     : process.env.VITE_SERVER_URL_DEVELOPMENT;
   const fallback = production ? 'https://qrlwallet.com/api' : 'https://dev.qrlwallet.com/api';
-  return `https://${new URL(server === undefined || server === '' ? fallback : server).host}`;
+  const raw = server === undefined || server === '' ? fallback : server;
+  const parsed = parseRpcEndpointUrl(raw);
+  if (!parsed) throw new Error('configured backend server URL must use https or loopback http');
+  return new URL(parsed).origin;
 }
 
 export const APP_ID = 'com.digitalguards.qrlwallet.desktop';

@@ -228,6 +228,7 @@ test('autolock resolution order: env > store > default', () => {
   assert.equal(resolveAutolockMs('abc', 900_000), 900_000);
   assert.equal(resolveAutolockMs('-5', 900_000), 900_000);
   assert.equal(resolveAutolockMs('0', 900_000), 900_000);
+  assert.equal(resolveAutolockMs('2147483648', 900_000), 900_000);
   // Nothing configured: the default.
   assert.equal(resolveAutolockMs(undefined, undefined), DEFAULT_AUTOLOCK_MS);
 });

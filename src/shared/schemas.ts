@@ -89,8 +89,8 @@ export const BuildTransactionRequestSchema = z
     /** Amount in the chain's smallest unit, as a decimal string. */
     value: DecimalAmountSchema,
     feeLevel: FeeLevelSchema.optional().default('medium'),
-    /** Optional contract calldata. */
-    data: HexSchema.max(2 * 128 * 1024).optional(),
+    /** Optional contract calldata (capped at 128 KiB plus optional 0x prefix). */
+    data: HexSchema.max(2 * 128 * 1024 + 2).optional(),
     /**
      * Optional dApp-requested gas limit (canonical decimal gas units).
      *
@@ -126,7 +126,7 @@ export const UnsignedTransactionSchema = z
     maxPriorityFeePerGas: DecimalAmountSchema,
     chainId: z.number().int().positive(),
     type: z.literal('0x2').default('0x2'),
-    data: HexSchema.optional(),
+    data: HexSchema.max(2 * 128 * 1024 + 2).optional(),
   })
   .strict();
 
@@ -294,9 +294,12 @@ export const CreateWalletRequestSchema = z
   })
   .strict();
 
-export const SendRawTransactionRequestSchema = z
-  .object({ rawTx: z.string().regex(/^0x[0-9a-fA-F]+$/) })
-  .strict();
+const RawTransactionSchema = z
+  .string()
+  .superRefine(maxUtf16Length(2 * 256 * 1024 + 2))
+  .regex(/^0x(?:[0-9a-fA-F]{2})+$/, 'must be non-empty, byte-aligned 0x hex');
+
+export const SendRawTransactionRequestSchema = z.object({ rawTx: RawTransactionSchema }).strict();
 
 // ---------------------------------------------------------------------------
 // main -> renderer response payloads (typed for the renderer's convenience)
@@ -359,11 +362,6 @@ export interface CreateWalletResult {
 function fixedHexSchema(bytes: number): z.ZodString {
   return z.string().regex(new RegExp(`^0x[0-9a-fA-F]{${bytes * 2}}$`));
 }
-
-const RawTransactionSchema = z
-  .string()
-  .superRefine(maxUtf16Length(2 * 256 * 1024 + 2))
-  .regex(/^0x(?:[0-9a-fA-F]{2})+$/, 'must be non-empty, byte-aligned 0x hex');
 
 const TransactionSignatureResultSchema = z
   .object({
