@@ -1,5 +1,4 @@
 import type { QrlWalletNetwork } from '../shared/bridge';
-import { logConsole } from './log';
 
 /**
  * Runtime configuration for the main process.
@@ -402,10 +401,11 @@ function frontendOrigins(): string[] {
       .map(parseConnectOrigin)
       .filter((origin): origin is string => origin !== null);
     // Dropping an entry is the safe direction; say so once, by count only,
-    // because an entry may carry credentials.
+    // because an entry may carry credentials. A process warning keeps this
+    // module free of runtime imports (scripts/build-renderer.sh runs it alone).
     if (origins.length < entries.length && !frontendOriginsWarned) {
       frontendOriginsWarned = true;
-      logConsole.warn(
+      process.emitWarning(
         `QRL_FRONTEND_ORIGINS: dropped ${entries.length - origins.length} entries. An origin must use https or wss, or http or ws on a loopback host, with no user name or password.`,
       );
     }
