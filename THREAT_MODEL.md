@@ -680,10 +680,10 @@ fallback logs a warning.
   several full blocks of base-fee rises; unused headroom is refunded.
 - Control: main refuses a fee quote of its own above the web wallet's
   ceilings (`feeQuoteViolation`, `src/main/rpc.ts`): a tip above 20 x base fee
-  or 50 gwei, whichever is larger; a max fee above 10 x base fee plus that tip
-  allowance; and, whatever the base fee, a tip above 1,000 gwei or a max fee
-  above 10,000 gwei. The `qrl_gasPrice` fallback reports no base fee, so only
-  the two absolute ceilings apply to it. A refused quote stops the build with
+  or 50 Gplanck, whichever is larger; a max fee above 10 x base fee plus that
+  tip allowance; and, whatever the base fee, a tip above 1,000 Gplanck or a max
+  fee above 10,000 Gplanck. The `qrl_gasPrice` fallback reports no base fee,
+  so only the two absolute ceilings apply to it. A refused quote stops the build with
   `FeeQuoteOutOfPolicyError` and no fallback quote. There is no override: no
   setting, variable or request field lifts a ceiling.
 - Limit: the RPC endpoint is trusted for fee levels inside those ceilings, as
