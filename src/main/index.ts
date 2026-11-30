@@ -408,12 +408,11 @@ app
 
     // Fork the signer and resolve the keyvault before exposing IPC.
     await signer.start();
-    const allowSafeStorageEnv = process.env['QRL_ALLOW_SAFESTORAGE'];
     const keyVault = await createKeyVault({
       // Off by default: the safeStorage convenience layer has no user-presence
       // gate and is same-user readable. Opt in per build if you want it on
       // Windows/Linux; macOS uses the Touch-ID vault regardless.
-      allowSafeStorageFallback: allowSafeStorageEnv === '1' || allowSafeStorageEnv === 'true',
+      allowSafeStorageFallback: process.env.QRL_ALLOW_SAFESTORAGE === '1',
     }).resolve();
     keyVaultRef = keyVault;
 
