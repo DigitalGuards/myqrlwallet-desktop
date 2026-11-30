@@ -46,8 +46,7 @@ exports.default = async function pgpSign(buildResult) {
       continue;
     }
     if (!fs.existsSync(artifactPath)) {
-      console.warn(`[pgp-sign] artifact missing, skipped: ${artifactPath}`);
-      continue;
+      throw new Error(`[pgp-sign] artifact missing: ${artifactPath}`);
     }
 
     const ascPath = `${artifactPath}.asc`;
@@ -63,6 +62,7 @@ exports.default = async function pgpSign(buildResult) {
           keyId,
           '--output',
           ascPath,
+          '--',
           artifactPath,
         ],
         { stdio: ['ignore', 'inherit', 'inherit'] },
@@ -70,10 +70,9 @@ exports.default = async function pgpSign(buildResult) {
       console.log(`[pgp-sign] signed ${artifactPath} -> ${ascPath}`);
       signed.push(ascPath);
     } catch (err) {
-      console.error(
-        `[pgp-sign] failed to sign ${artifactPath}:`,
-        err instanceof Error ? err.message : err,
-      );
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error(`[pgp-sign] failed to sign ${artifactPath}: ${detail}`);
+      throw new Error(`[pgp-sign] failed to sign ${artifactPath}: ${detail}`, { cause: err });
     }
   }
 

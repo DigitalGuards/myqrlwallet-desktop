@@ -440,3 +440,55 @@ test('a testnet build stages the renderer without the mainnet check', (t) => {
   assert.doesNotMatch(result.stdout, /mainnet/);
   assert.ok(existsSync(join(fixture.desktopDir, 'out/renderer/index.html')));
 });
+
+test('renderer build rejects invalid or CSP-injecting server and explorer URLs', (t) => {
+  const fixture = makeFixture(t);
+  const binDir = join(fixture.root, 'bin');
+  mkdirSync(fixture.frontendDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(fixture.frontendDir, 'package-lock.json'), '{}\n');
+  writeMockNpm(binDir);
+
+  for (const badEnv of [
+    { VITE_SERVER_URL_PRODUCTION: 'http://remote.example/api' },
+    { VITE_SERVER_URL_PRODUCTION: 'https://user:pass@qrlwallet.com/api' },
+    { VITE_EXPLORER_URL_PRODUCTION: "https://shorscan.com;script-src 'unsafe-inline'" },
+  ]) {
+    const result = runScript(fixture.scriptPath, binDir, {
+      NPM_CALL_LOG: join(fixture.root, 'npm-calls.log'),
+      ...badEnv,
+    });
+    assert.notEqual(result.status, 0, JSON.stringify(badEnv));
+  }
+});
+
+test('renderer build strips duplicate CSP meta tags and includes mainnet explorer when configured', (t) => {
+  const fixture = makeFixture(t);
+  pinMainnet(fixture.desktopDir);
+  const binDir = join(fixture.root, 'bin');
+  mkdirSync(fixture.frontendDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(fixture.frontendDir, 'package-lock.json'), '{}\n');
+  writeFileSync(
+    join(binDir, 'npm'),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$3" == "run" && "$4" == "build" ]]; then
+  mkdir -p "$2/dist/assets"
+  printf '%s\\n' '<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src *"><meta http-equiv="Content-Security-Policy" content="script-src unsafe-inline"></head><body></body></html>' > "$2/dist/index.html"
+  printf '%s\\n' 'const genesis = "${MAINNET_GENESIS}"; const profile = "v3-mainnet";' > "$2/dist/assets/index.js"
+fi
+`,
+    { mode: 0o755 },
+  );
+
+  const result = runScript(fixture.scriptPath, binDir, {
+    QRL_NETWORK_PROFILE: 'mainnet',
+    VITE_MAINNET_EXPLORER_URL: 'https://mainnet.shorscan.com',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const html = readFileSync(join(fixture.desktopDir, 'out/renderer/index.html'), 'utf8');
+  assert.equal(html.match(/http-equiv="Content-Security-Policy"/g)?.length, 1);
+  assert.doesNotMatch(html, /default-src \*/);
+  assert.match(html, /https:\/\/mainnet\.shorscan\.com/);
+});

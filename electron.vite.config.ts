@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { cp, readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import { networkBuildDefines, rendererServerOrigin } from './src/main/config';
@@ -83,7 +83,9 @@ export default defineConfig({
         async closeBundle() {
           for (const surface of ['unlock', 'settings']) {
             const directory = resolve(__dirname, 'out', surface);
-            await cp(resolve(__dirname, 'out/assets'), resolve(directory, 'assets'), {
+            const assetsTarget = resolve(directory, 'assets');
+            await rm(assetsTarget, { recursive: true, force: true });
+            await cp(resolve(__dirname, 'out/assets'), assetsTarget, {
               recursive: true,
             });
             const html = resolve(directory, 'index.html');
@@ -92,6 +94,7 @@ export default defineConfig({
               (await readFile(html, 'utf8')).replaceAll('../assets/', './assets/'),
             );
           }
+          await rm(resolve(__dirname, 'out/assets'), { recursive: true, force: true });
         },
       },
     ],

@@ -27,6 +27,19 @@ files:
   - '!eslint.config.*'
   - '!.prettierrc*'
   - '!*.md'
+  - '!.env'
+  - '!.env.*'
+  - '!*.pfx'
+  - '!*.p12'
+  - '!*.p8'
+  - '!*.pem'
+  - '!*.key'
+  - '!*.asc'
+  - '!*.log'
+  - '!.npmrc'
+  - '!.nvmrc'
+  - '!.editorconfig'
+  - '!out/assets/**'
 
 # qrlconnect:// protocol handler: dApp "open in desktop wallet" links.
 # NSIS registers it in HKCU (works with perMachine:false, no admin); macOS

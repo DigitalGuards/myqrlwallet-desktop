@@ -176,12 +176,70 @@ else
   CSP_SERVER_URL="${VITE_SERVER_URL_DEVELOPMENT}"
   CSP_EXPLORER_URL="${VITE_EXPLORER_URL_DEVELOPMENT}"
 fi
-SERVER_HOST="$(printf '%s' "${CSP_SERVER_URL}" | sed -E 's#^https?://##; s#/.*$##')"
-EXPLORER_HOST="$(printf '%s' "${CSP_EXPLORER_URL}" | sed -E 's#^https?://##; s#/.*$##')"
-# qrlwallet.com https+wss is the dApp-connect relay, reached directly even by
-# the dev/staging frontend (keep in sync with src/main/config.ts frontendOrigins).
-DESKTOP_CSP="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://${SERVER_HOST} wss://${SERVER_HOST} https://qrlwallet.com wss://qrlwallet.com https://${EXPLORER_HOST}; img-src 'self' data: https://${SERVER_HOST}; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'"
-if [[ -z "${SERVER_HOST}" || -z "${EXPLORER_HOST}" ]]; then
+CSP_MAINNET_EXPLORER_URL=''
+if [[ "${QRL_NET_NETWORK_PROFILE}" == "mainnet" ]]; then
+  CSP_MAINNET_EXPLORER_URL="${VITE_MAINNET_EXPLORER_URL:-}"
+fi
+CSP_RESOLVED="$(node - "${CSP_SERVER_URL}" "${CSP_EXPLORER_URL}" "${CSP_MAINNET_EXPLORER_URL}" <<'NODE'
+const [serverRaw, explorerRaw, mainnetExplorerRaw] = process.argv.slice(2);
+
+function isLoopback(hostname) {
+  const host = hostname.toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+function parseOrigin(raw, label) {
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`invalid ${label} URL: ${raw}`);
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(`${label} URL must omit embedded credentials`);
+  }
+  const ok =
+    parsed.protocol === 'https:' ||
+    (parsed.protocol === 'http:' && isLoopback(parsed.hostname));
+  if (!ok) {
+    throw new Error(`${label} URL must use https or loopback http`);
+  }
+  if (/[\s;,'"]/.test(parsed.host)) {
+    throw new Error(`${label} host contains characters forbidden in CSP`);
+  }
+  return {
+    httpOrigin: `${parsed.protocol}//${parsed.host}`,
+    wsOrigin: `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}`,
+    host: parsed.host,
+  };
+}
+
+const server = parseOrigin(serverRaw, 'server');
+const explorer = parseOrigin(explorerRaw, 'explorer');
+const connectSources = [
+  "'self'",
+  server.httpOrigin,
+  server.wsOrigin,
+  'https://qrlwallet.com',
+  'wss://qrlwallet.com',
+  explorer.httpOrigin,
+];
+if (mainnetExplorerRaw) {
+  const mainnetExplorer = parseOrigin(mainnetExplorerRaw, 'mainnet explorer');
+  if (!connectSources.includes(mainnetExplorer.httpOrigin)) {
+    connectSources.push(mainnetExplorer.httpOrigin);
+  }
+}
+const csp =
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; ` +
+  `connect-src ${connectSources.join(' ')}; img-src 'self' data: ${server.httpOrigin}; ` +
+  `media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'`;
+process.stdout.write(`${server.host}\n${csp}`);
+NODE
+)"
+SERVER_HOST="$(printf '%s' "${CSP_RESOLVED}" | sed -n '1p')"
+DESKTOP_CSP="$(printf '%s' "${CSP_RESOLVED}" | sed -n '2p')"
+if [[ -z "${SERVER_HOST}" || -z "${DESKTOP_CSP}" ]]; then
   echo "[build-renderer] ERROR: could not resolve the CSP server and explorer hosts" >&2
   exit 1
 fi
@@ -251,11 +309,17 @@ const escapedCsp = csp.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${escapedCsp}">\n    <meta http-equiv="X-DNS-Prefetch-Control" content="off">`;
 html = html.replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(["'])X-DNS-Prefetch-Control\1)[^>]*>/gi, '');
 const cspMetaPattern =
-  /<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(["'])Content-Security-Policy\1)[^>]*>/i;
+  /<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(["'])Content-Security-Policy\1)[^>]*>/gi;
 
 let action;
 if (cspMetaPattern.test(html)) {
-  html = html.replace(cspMetaPattern, cspMeta);
+  cspMetaPattern.lastIndex = 0;
+  let replacedFirst = false;
+  html = html.replace(cspMetaPattern, () => {
+    if (replacedFirst) return '';
+    replacedFirst = true;
+    return cspMeta;
+  });
   action = 'rewrote';
 } else {
   const headPattern = /<head\b[^>]*>/i;
