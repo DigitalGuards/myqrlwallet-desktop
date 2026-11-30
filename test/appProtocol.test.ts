@@ -96,3 +96,61 @@ test('handler contains real files and symlinks per surface and applies headers t
     assert.equal(response.headers.get('X-DNS-Prefetch-Control'), 'off');
   }
 });
+
+test('handler applies per-surface CSP policies and cancels streams on HEAD', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'app-protocol-surfaces-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const roots = {
+    wallet: path.join(base, 'wallet'),
+    unlock: path.join(base, 'unlock'),
+    settings: path.join(base, 'settings'),
+  };
+  for (const directory of Object.values(roots)) {
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, 'index.html'), path.basename(directory));
+  }
+  let cancelCount = 0;
+  const handler = createAppProtocolHandler(
+    roots,
+    {
+      wallet: "default-src 'self'; connect-src 'self' https://qrlwallet.com",
+      unlock: "default-src 'self'; connect-src 'self'; worker-src 'none'",
+      settings: "default-src 'self'; connect-src 'self'; worker-src 'none'",
+    },
+    () =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('ok'));
+            },
+            cancel() {
+              cancelCount += 1;
+            },
+          }),
+        ),
+      ),
+  );
+  const walletResp = await handler({ url: 'app://wallet/index.html', method: 'GET' });
+  assert.equal(
+    walletResp.headers.get('Content-Security-Policy'),
+    "default-src 'self'; connect-src 'self' https://qrlwallet.com",
+  );
+  await walletResp.body?.cancel();
+  const cancelsBeforeHead = cancelCount;
+
+  const unlockResp = await handler({ url: 'app://unlock/index.html', method: 'HEAD' });
+  assert.equal(
+    unlockResp.headers.get('Content-Security-Policy'),
+    "default-src 'self'; connect-src 'self'; worker-src 'none'",
+  );
+  assert.equal(await unlockResp.text(), '');
+  assert.equal(cancelCount, cancelsBeforeHead + 1);
+
+  const deniedResp = await handler({ url: 'app://other/index.html', method: 'GET' });
+  assert.equal(deniedResp.status, 403);
+  assert.equal(
+    deniedResp.headers.get('Content-Security-Policy'),
+    "default-src 'self'; connect-src 'self'; worker-src 'none'",
+  );
+});

@@ -98,13 +98,6 @@ export class SignerBridge {
       this.readyResolve = resolve;
       this.readyReject = reject;
     });
-    const startupTimer = setTimeout(() => {
-      this.readyReject?.(new Error('signer did not report ready in time'));
-      this.readyReject = null;
-      this.readyResolve = null;
-      this.child?.kill();
-    }, READY_TIMEOUT_MS);
-    if (typeof startupTimer.unref === 'function') startupTimer.unref();
 
     const child = utilityProcess.fork(this.modulePath, [], {
       serviceName: 'qrl-signer',
@@ -114,7 +107,17 @@ export class SignerBridge {
     });
     this.child = child;
 
+    const startupTimer = setTimeout(() => {
+      if (this.child !== child) return;
+      this.readyReject?.(new Error('signer did not report ready in time'));
+      this.readyReject = null;
+      this.readyResolve = null;
+      child.kill();
+    }, READY_TIMEOUT_MS);
+    if (typeof startupTimer.unref === 'function') startupTimer.unref();
+
     child.on('message', (data: unknown) => {
+      if (this.child !== child) return;
       // Wire input from the signer process: a malformed message is dropped.
       const msg = parseSignerMessage(data);
       if (!msg) return;
@@ -122,6 +125,8 @@ export class SignerBridge {
       this.onMessage(msg);
     });
     child.on('exit', (code) => {
+      clearTimeout(startupTimer);
+      if (this.child !== child) return;
       this.onExit(code);
     });
     return ready;
@@ -129,6 +134,7 @@ export class SignerBridge {
 
   private onMessage(msg: SignerMessage): void {
     if (msg.kind === 'ready') {
+      this.restarts = 0;
       this.readyResolve?.();
       this.readyResolve = null;
       this.readyReject = null;
@@ -183,6 +189,9 @@ export class SignerBridge {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        if (full.type === 'signer:unlock') {
+          void this.lock().catch(() => undefined);
+        }
         reject(new Error('signer request timed out'));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(id, {

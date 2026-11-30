@@ -32,6 +32,7 @@ import { LanguageSchema } from '../shared/schemas';
 import type { Language } from '../shared/language';
 import { isThemePreference, type ThemePreference } from '../shared/theme';
 import { DEFAULT_AUTOLOCK_MS } from '../shared/constants';
+import { MAX_TIMER_MS } from '../shared/protocolGuards';
 
 /** Bounds for a STORED autolock timeout. The env override is not clamped
  * (operator escape hatch, matching the previous QRL_AUTOLOCK_MS behavior). */
@@ -106,7 +107,7 @@ export function resolveAutolockMs(
 ): number {
   if (envValue !== undefined && envValue !== '') {
     const n = Number(envValue);
-    if (Number.isFinite(n) && n > 0) return n;
+    if (Number.isFinite(n) && n > 0 && n <= MAX_TIMER_MS) return n;
   }
   if (storedMs !== undefined) return clampAutolockMs(storedMs);
   return DEFAULT_AUTOLOCK_MS;
@@ -116,7 +117,7 @@ export function resolveAutolockMs(
 export function hasAutolockEnvOverride(envValue: string | undefined): boolean {
   if (envValue === undefined || envValue === '') return false;
   const n = Number(envValue);
-  return Number.isFinite(n) && n > 0;
+  return Number.isFinite(n) && n > 0 && n <= MAX_TIMER_MS;
 }
 
 // Monotonic per-process sequence for unique temp-file names (see seedFile.ts).

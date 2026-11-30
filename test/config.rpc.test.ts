@@ -19,7 +19,7 @@ const configPath = path.join(here, '../src/main/config.ts');
 
 /** Import config.ts in a fresh tsx child with the given env and print JSON. */
 function resolveConfig(env: Record<string, string | undefined>): Record<string, unknown> {
-  const script = `import('${configPath.replace(/\\/g, '/')}').then((c) => { process.stdout.write(JSON.stringify({ primary: c.RPC_URL, secondary: c.RPC_URL_SECONDARY ?? null })); });`;
+  const script = `import('${configPath.replace(/\\/g, '/')}').then((c) => { process.stdout.write(JSON.stringify({ primary: c.RPC_URL, secondary: c.RPC_URL_SECONDARY ?? null, connectSrc: c.connectSrcOrigins() })); });`;
   const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module'], {
     input: script,
     env: { ...process.env, ...env },
@@ -68,4 +68,35 @@ test('a private primary can run with failover fully disabled', () => {
   });
   assert.equal(primary, 'http://127.0.0.1:8545');
   assert.equal(secondary, null);
+});
+
+test('non-loopback http, file, and credential-bearing RPC URLs are rejected', () => {
+  const plainHttp = resolveConfig({
+    QRL_RPC_URL: 'http://rpc.example/v3',
+    QRL_RPC_URL_SECONDARY: 'http://rpc2.example/v3',
+  });
+  assert.equal(plainHttp.primary, 'https://qrlwallet.com/api/qrl-rpc/testnet');
+  assert.equal(plainHttp.secondary, null);
+
+  const creds = resolveConfig({
+    QRL_RPC_URL: 'https://user:pass@rpc.example/v3',
+    QRL_RPC_URL_SECONDARY: 'file:///etc/passwd',
+  });
+  assert.equal(creds.primary, 'https://qrlwallet.com/api/qrl-rpc/testnet');
+  assert.equal(creds.secondary, null);
+});
+
+test('QRL_FRONTEND_ORIGINS filters out non-URL tokens and CSP injection attempts', () => {
+  const res = resolveConfig({
+    QRL_RPC_URL: 'https://qrlwallet.com/api/qrl-rpc/testnet',
+    QRL_RPC_URL_SECONDARY: 'none',
+    QRL_FRONTEND_ORIGINS:
+      "https://api.example/extra;script-src 'unsafe-inline' wss://relay.example http://remote.example http://127.0.0.1:5173",
+  });
+  assert.deepEqual(res.connectSrc, [
+    'https://qrlwallet.com',
+    'https://api.example',
+    'wss://relay.example',
+    'http://127.0.0.1:5173',
+  ]);
 });

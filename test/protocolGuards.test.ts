@@ -11,6 +11,7 @@ import { isArray, errorCode, isRecord } from '../src/shared/guards';
 import type { EncryptedSeed } from '../src/shared/protocol';
 import {
   isEncryptedSeed,
+  MAX_TIMER_MS,
   parseCreateResult,
   parseNullResult,
   parseSignerMessage,
@@ -121,6 +122,20 @@ test('parseSignerRequest bounds the autolock re-arm', () => {
   assert.equal(parseSignerRequest({ type: 'signer:setAutolock', id: 1, autolockMs: -1 }), null);
   assert.equal(
     parseSignerRequest({ type: 'signer:setAutolock', id: 1, autolockMs: Infinity }),
+    null,
+  );
+  assert.equal(
+    parseSignerRequest({ type: 'signer:setAutolock', id: 1, autolockMs: MAX_TIMER_MS + 1 }),
+    null,
+  );
+  assert.equal(
+    parseSignerRequest({
+      type: 'signer:unlock',
+      id: 2,
+      encrypted: envelope(),
+      autolockMs: MAX_TIMER_MS + 1,
+      password: 'pw',
+    }),
     null,
   );
 });

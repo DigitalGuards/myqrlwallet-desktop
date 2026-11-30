@@ -38,6 +38,8 @@ import type { KeyVault } from '../keyvault';
 
 export interface UnlockDeps {
   getMainWindow: () => BrowserWindow | null;
+  /** Optional factory to recreate the main wallet window if it was closed while locked. */
+  ensureMainWindow?: () => BrowserWindow;
   signer: SignerBridge;
   keyVault: KeyVault;
 }
@@ -95,12 +97,15 @@ function notifyMain(deps: UnlockDeps, locked: boolean): void {
 }
 
 function finishUnlock(deps: UnlockDeps): void {
+  // Ensure a live main wallet window exists BEFORE closing the unlock window,
+  // so macOS close-while-locked flows recreate it and window-all-closed never
+  // fires in the gap.
+  let main = deps.getMainWindow();
+  if (!main || main.isDestroyed()) {
+    main = deps.ensureMainWindow?.() ?? null;
+  }
   notifyMain(deps, false);
   unlocked = true;
-  // Reveal the main wallet window (hidden while locked) BEFORE closing the
-  // unlock window, so a live window always exists (else window-all-closed could
-  // quit the app in the gap).
-  const main = deps.getMainWindow();
   if (main && !main.isDestroyed()) main.show();
   if (unlockWin && !unlockWin.isDestroyed()) unlockWin.close();
   onUnlockedCallback?.();
@@ -220,8 +225,14 @@ export function registerUnlockIpc(deps: UnlockDeps): void {
         delete result.kekHex;
       }
       // Unlocking an account selects it (the picker may have chosen a
-      // different wallet than the previously active one).
-      await setActiveAddress(encrypted.address);
+      // different wallet than the previously active one). Roll back the
+      // unlocked session if persisting the active pointer fails.
+      try {
+        await setActiveAddress(encrypted.address);
+      } catch (err) {
+        await deps.signer.lock().catch(() => undefined);
+        throw err;
+      }
       finishUnlock(deps);
       return { ok: true };
     } catch {
@@ -245,7 +256,12 @@ export function registerUnlockIpc(deps: UnlockDeps): void {
     if (!kekHex) return { ok: false, errorKey: 'unlock.biometricUnavailable' };
     try {
       await deps.signer.unlock({ encrypted, autolockMs: await getEffectiveAutolockMs(), kekHex });
-      await setActiveAddress(encrypted.address);
+      try {
+        await setActiveAddress(encrypted.address);
+      } catch (err) {
+        await deps.signer.lock().catch(() => undefined);
+        throw err;
+      }
       finishUnlock(deps);
       return { ok: true };
     } catch {

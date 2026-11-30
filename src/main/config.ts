@@ -15,15 +15,43 @@ import type { QrlWalletNetwork } from '../shared/bridge';
  * the CSP is derived from exactly these origins so the renderer can reach the
  * configured RPC and nothing else.
  */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+function parseRpcEndpointUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    const allowedProtocol =
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname));
+    if (!allowedProtocol) return null;
+    return parsed.toString().replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function parseConnectOrigin(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username !== '' || parsed.password !== '') return null;
+    const secure = parsed.protocol === 'https:' || parsed.protocol === 'wss:';
+    const loopback =
+      (parsed.protocol === 'http:' || parsed.protocol === 'ws:') && isLoopbackHost(parsed.hostname);
+    if (!secure && !loopback) return null;
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
 function envUrl(name: string, fallback: string): string {
   const v = process.env[name];
   if (!v) return fallback;
-  try {
-    // normalise + validate
-    return new URL(v).toString().replace(/\/$/, '');
-  } catch {
-    return fallback;
-  }
+  return parseRpcEndpointUrl(v) ?? fallback;
 }
 
 /** Sentinels that explicitly DISABLE an optional endpoint (no failover). */
@@ -32,21 +60,15 @@ const DISABLE_TOKENS = new Set(['', 'none', 'off', 'disabled']);
 /**
  * An OPTIONAL endpoint: unset -> the default; explicitly blank/none/off ->
  * disabled (undefined); a valid URL -> that URL; set-but-malformed -> disabled
- * rather than silently re-defaulting. The last point matters: an operator who
- * points the primary at a private/local node must be able to turn the public
- * fallback OFF, and a typo must not silently leak a signed raw tx to the prod
- * proxy (or land it on a colliding chain id).
+ * so a typo never silently leaks a signed raw tx to the prod proxy (or lands it
+ * on a colliding chain id).
  */
 function envUrlOptional(name: string, fallback: string | undefined): string | undefined {
   const v = process.env[name];
   if (v === undefined) return fallback;
   const trimmed = v.trim();
   if (DISABLE_TOKENS.has(trimmed.toLowerCase())) return undefined;
-  try {
-    return new URL(trimmed).toString().replace(/\/$/, '');
-  } catch {
-    return undefined;
-  }
+  return parseRpcEndpointUrl(trimmed) ?? undefined;
 }
 
 /** Build profiles. QRL_NETWORK_PROFILE picks one when the app is BUILT; testnet is the default. */
@@ -343,7 +365,13 @@ export const RPC_URL_SECONDARY = envUrlOptional(
  */
 function frontendOrigins(): string[] {
   const fromEnv = process.env['QRL_FRONTEND_ORIGINS'];
-  if (fromEnv) return fromEnv.split(/\s+/).filter(Boolean);
+  if (fromEnv) {
+    return fromEnv
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(parseConnectOrigin)
+      .filter((origin): origin is string => origin !== null);
+  }
   return [
     // prod backend: tx-history / token API, its websocket, and the
     // dApp-connect relay (same origin).
@@ -383,7 +411,10 @@ export function rendererServerOrigin(): string {
     ? process.env.VITE_SERVER_URL_PRODUCTION
     : process.env.VITE_SERVER_URL_DEVELOPMENT;
   const fallback = production ? 'https://qrlwallet.com/api' : 'https://dev.qrlwallet.com/api';
-  return `https://${new URL(server === undefined || server === '' ? fallback : server).host}`;
+  const raw = server === undefined || server === '' ? fallback : server;
+  const parsed = parseRpcEndpointUrl(raw);
+  if (!parsed) throw new Error('configured backend server URL must use https or loopback http');
+  return new URL(parsed).origin;
 }
 
 export const APP_ID = 'com.digitalguards.qrlwallet.desktop';

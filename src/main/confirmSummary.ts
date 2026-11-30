@@ -317,7 +317,7 @@ function messagePages(req: Extract<SignatureRequest, { kind: 'message' }>): stri
   let body: string[] = [];
   const bodies = [body];
   let used = baseLines;
-  const rows = text === undefined ? messageHexRows(hex) : messageTextRows(text);
+  const rows = text === undefined ? messageHexRows(hex.toLowerCase()) : messageTextRows(text);
   // Stop at the page cap while preparing the full review, before opening a dialog.
   for (const line of rows) {
     const cost = typedDataDisplayLines(line);
@@ -776,7 +776,10 @@ export function summariseSignatureRequest(
         row('Max cost:', formatQuanta(maxCost)),
         row('Chain id:', String(tx.chainId)),
         tx.data && tx.data !== '0x'
-          ? wrapDetailText(row('Data:', `${tx.data.slice(0, 66)}…`), 'dapp')
+          ? wrapDetailText(
+              row('Data:', tx.data.length > 66 ? `${tx.data.slice(0, 66)}…` : tx.data),
+              'dapp',
+            )
           : row('Data:', '(none)'),
         ...(req.origin ? originRows(req.origin) : []),
       ].map((entry) => wrapDetailText(entry));

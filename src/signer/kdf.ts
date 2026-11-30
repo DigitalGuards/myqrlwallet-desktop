@@ -12,8 +12,54 @@
  * unreproducible and brick the wallet. We ALWAYS pass the caller's stored salt.
  */
 import { hashRaw, type Options } from '@node-rs/argon2';
-import type { KdfParams } from '../shared/constants';
-import { AEAD } from '../shared/constants';
+import { AEAD, KDF_DEFAULTS, type KdfParams } from '../shared/constants';
+
+const KDF_BOUNDS = {
+  minSaltBytes: 8,
+  maxSaltBytes: 64,
+  minMemoryCost: 8,
+  maxMemoryCost: 1_048_576,
+  minTimeCost: 1,
+  maxTimeCost: 64,
+  minParallelism: 1,
+  maxParallelism: 16,
+} as const;
+
+function assertValidKdfParams(salt: Buffer, params: KdfParams): void {
+  if (salt.length < KDF_BOUNDS.minSaltBytes || salt.length > KDF_BOUNDS.maxSaltBytes) {
+    throw new Error('argon2 salt length out of bounds');
+  }
+  if (params.algorithm !== KDF_DEFAULTS.algorithm) {
+    throw new Error('unsupported argon2 algorithm');
+  }
+  if (params.version !== KDF_DEFAULTS.version) {
+    throw new Error('unsupported argon2 version');
+  }
+  if (params.outputLen !== AEAD.KEY_BYTES) {
+    throw new Error('unsupported argon2 output length');
+  }
+  if (
+    !Number.isSafeInteger(params.memoryCost) ||
+    params.memoryCost < KDF_BOUNDS.minMemoryCost ||
+    params.memoryCost > KDF_BOUNDS.maxMemoryCost
+  ) {
+    throw new Error('argon2 memoryCost out of bounds');
+  }
+  if (
+    !Number.isSafeInteger(params.timeCost) ||
+    params.timeCost < KDF_BOUNDS.minTimeCost ||
+    params.timeCost > KDF_BOUNDS.maxTimeCost
+  ) {
+    throw new Error('argon2 timeCost out of bounds');
+  }
+  if (
+    !Number.isSafeInteger(params.parallelism) ||
+    params.parallelism < KDF_BOUNDS.minParallelism ||
+    params.parallelism > KDF_BOUNDS.maxParallelism
+  ) {
+    throw new Error('argon2 parallelism out of bounds');
+  }
+}
 
 /**
  * Derive a 256-bit KEK. `password` is taken as a string (the only place a
@@ -26,9 +72,7 @@ export async function deriveKek(
   salt: Buffer,
   params: KdfParams,
 ): Promise<Buffer> {
-  if (salt.length < 8) {
-    throw new Error('argon2 salt too short');
-  }
+  assertValidKdfParams(salt, params);
   const options: Options = {
     // KdfParams stores the enum values as plain numbers so they serialize into
     // the on-disk envelope; numeric enums accept them directly.

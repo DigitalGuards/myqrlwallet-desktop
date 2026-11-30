@@ -28,6 +28,7 @@
 import { t } from '../main/language';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
+import { isQrlAddress } from '../shared/address';
 import type { KeyVault } from './index';
 
 const SERVICE = 'com.digitalguards.qrlwallet.desktop.kek';
@@ -78,29 +79,60 @@ export class MacKeychainVault implements KeyVault {
     });
   }
 
+  private normalizeAccount(account: string): string {
+    if (!isQrlAddress(account)) throw new Error('invalid wallet address');
+    return account.toLowerCase();
+  }
+
   async store(account: string, kekHex: string): Promise<void> {
-    await this.run(['store', SERVICE, account], kekHex);
+    await this.run(['store', SERVICE, this.normalizeAccount(account)], kekHex);
   }
 
   async retrieve(account: string): Promise<string | null> {
+    if (!isQrlAddress(account)) return null;
+    const normalized = account.toLowerCase();
+    const reason = t('unlock.keychainReason');
     try {
-      const out = await this.run(['get', SERVICE, account, t('unlock.keychainReason')]);
-      return out || null;
+      const out = await this.run(['get', SERVICE, normalized, reason]);
+      if (out) return out;
     } catch {
-      // user cancelled the biometric prompt, or item absent
-      return null;
+      // user cancelled the biometric prompt, or item absent under lowercase account
     }
+    if (account !== normalized) {
+      try {
+        const legacyOut = await this.run(['get', SERVICE, account, reason]);
+        return legacyOut || null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   async has(account: string): Promise<boolean> {
+    if (!isQrlAddress(account)) return false;
+    const normalized = account.toLowerCase();
     try {
-      return (await this.run(['has', SERVICE, account])) === 'yes';
+      if ((await this.run(['has', SERVICE, normalized])) === 'yes') return true;
     } catch {
-      return false;
+      /* check legacy casing below if needed */
     }
+    if (account !== normalized) {
+      try {
+        return (await this.run(['has', SERVICE, account])) === 'yes';
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }
 
   async delete(account: string): Promise<void> {
-    await this.run(['delete', SERVICE, account]).catch(() => undefined);
+    if (!isQrlAddress(account)) return;
+    const normalized = account.toLowerCase();
+    await this.run(['delete', SERVICE, normalized]).catch(() => undefined);
+    if (account !== normalized) {
+      await this.run(['delete', SERVICE, account]).catch(() => undefined);
+    }
   }
 }

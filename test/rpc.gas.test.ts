@@ -66,7 +66,7 @@ beforeEach(() => {
   globalThis.fetch = ((_input: string | URL | Request, init?: { body?: unknown }) => {
     const request: unknown = JSON.parse(String(init?.body));
     assert.ok(isRecord(request));
-    const { method, params } = request;
+    const { id, method, params } = request;
     assert.ok(typeof method === 'string' && isArray(params));
     // The genesis read is the endpoint-identity probe every call makes; the
     // 'latest' read carries the base fee and the block gas limit, so record
@@ -74,7 +74,7 @@ beforeEach(() => {
     if (method === 'qrl_getBlockByNumber' && params[0] === '0x0') {
       return Promise.resolve(
         new Response(
-          JSON.stringify({ jsonrpc: '2.0', id: 1, result: { hash: EXPECTED_GENESIS_HASH } }),
+          JSON.stringify({ jsonrpc: '2.0', id, result: { hash: EXPECTED_GENESIS_HASH } }),
         ),
       );
     }
@@ -85,7 +85,7 @@ beforeEach(() => {
           new Response(
             JSON.stringify({
               jsonrpc: '2.0',
-              id: 1,
+              id,
               error: { code: -32000, message: latestBlockError },
             }),
           ),
@@ -95,7 +95,7 @@ beforeEach(() => {
         new Response(
           JSON.stringify({
             jsonrpc: '2.0',
-            id: 1,
+            id,
             result: {
               ...(latestBlockGasLimit === undefined ? {} : { gasLimit: latestBlockGasLimit }),
               ...(latestBaseFee === undefined ? {} : { baseFeePerGas: latestBaseFee }),
@@ -106,12 +106,12 @@ beforeEach(() => {
     }
     const payload =
       method === 'qrl_gasPrice' && !gasPriceAvailable
-        ? { jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'the method does not exist' } }
+        ? { jsonrpc: '2.0', id, error: { code: -32601, message: 'the method does not exist' } }
         : method === 'qrl_estimateGas'
-          ? { jsonrpc: '2.0', id: 1, ...estimateResponse }
+          ? { jsonrpc: '2.0', id, ...estimateResponse }
           : method === 'qrl_maxPriorityFeePerGas'
-            ? { jsonrpc: '2.0', id: 1, ...tipResponse }
-            : { jsonrpc: '2.0', id: 1, result: READ_RESULTS[method] ?? '0x0' };
+            ? { jsonrpc: '2.0', id, ...tipResponse }
+            : { jsonrpc: '2.0', id, result: READ_RESULTS[method] ?? '0x0' };
     return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
   });
 });
@@ -421,5 +421,43 @@ test('a tip or base fee that is not an RPC quantity falls back to the gasPrice t
     latestBaseFee = base;
     const tx = await rpc.buildTransaction(REQ);
     assert.equal(tx.maxFeePerGas, '1200000000', `tip ${String(tip)}, base ${String(base)}`);
+  }
+});
+
+test('fee policy stops predatory tips without falling back to gasPrice', async () => {
+  // 500 gwei tip on a 7 wei base fee exceeds the 50 gwei floor allowance.
+  tipResponse = { result: `0x${(500_000_000_000n).toString(16)}` };
+  await assert.rejects(rpc.buildTransaction(REQ), rpc.FeeQuoteOutOfPolicyError);
+  assert.ok(!methodsCalled().includes('qrl_gasPrice'));
+});
+
+test('fee policy enforces absolute ceilings on the gasPrice fallback path', async () => {
+  tipResponse = { error: { code: -32601, message: 'the method does not exist' } };
+  const prev = READ_RESULTS['qrl_gasPrice'];
+  READ_RESULTS['qrl_gasPrice'] = `0x${(20_000_000_000_000n).toString(16)}`; // 20,000 gwei
+  try {
+    await assert.rejects(rpc.buildTransaction(REQ), rpc.FeeQuoteOutOfPolicyError);
+  } finally {
+    READ_RESULTS['qrl_gasPrice'] = prev ?? '0x3b9aca00';
+  }
+});
+
+test('buildTransaction rejects a zero gas estimate and clamps non-dApp estimates to block gas limit', async () => {
+  estimateResponse = { result: '0x0' };
+  await assert.rejects(rpc.buildTransaction(REQ), /zero gas estimate/);
+
+  estimateResponse = { result: `0x${(26_000_000).toString(16)}` };
+  latestBlockGasLimit = '0x1c9c380'; // 30,000,000
+  const tx = await rpc.buildTransaction(REQ);
+  assert.equal(tx.gas, '30000000');
+});
+
+test('buildTransaction rejects nonces above Number.MAX_SAFE_INTEGER', async () => {
+  const prev = READ_RESULTS['qrl_getTransactionCount'];
+  READ_RESULTS['qrl_getTransactionCount'] = '0x20000000000000'; // 2^53
+  try {
+    await assert.rejects(rpc.buildTransaction(REQ), /safe integer range/);
+  } finally {
+    READ_RESULTS['qrl_getTransactionCount'] = prev ?? '0x7';
   }
 });

@@ -8,7 +8,7 @@
  * to the renderer. These controls restrict its privileges and outbound paths.
  */
 import { app, type BrowserWindow, type Session, shell, type WebPreferences } from 'electron';
-import { isAllowedExternalUrl } from './externalLinks';
+import { normalizeAllowedExternalUrl } from './externalLinks';
 import { rendererServerOrigin } from './config';
 import { APP_URLS, isAppDocument } from '../shared/appUrls';
 
@@ -78,6 +78,27 @@ export function buildContentSecurityPolicy(connectSrc: string[]): string {
     "base-uri 'self'",
     "form-action 'self'",
     "worker-src 'self'",
+  ].join('; ');
+}
+
+/**
+ * Strict no-network Content-Security-Policy for app-owned native surfaces
+ * (unlock window and settings panel). Both surfaces communicate solely over
+ * dedicated preload IPC and load only bundled same-origin assets.
+ */
+export function buildNativeSurfaceContentSecurityPolicy(): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "worker-src 'none'",
   ].join('; ');
 }
 
@@ -154,8 +175,9 @@ export function lockDownNavigation(app: Electron.App): void {
     // the OS browser.
     contents.on('will-navigate', (event, url) => {
       event.preventDefault();
-      if (isAllowedExternalUrl(url)) {
-        setImmediate(() => void shell.openExternal(url));
+      const normalized = normalizeAllowedExternalUrl(url);
+      if (normalized) {
+        setImmediate(() => void shell.openExternal(normalized));
       }
     });
     // Server/redirect-driven navigations are never legitimate here and must not
@@ -166,8 +188,9 @@ export function lockDownNavigation(app: Electron.App): void {
       // target=_blank / window.open: open allowlisted external links (e.g.
       // shorscan) in the user's real browser, never in an Electron window. A
       // non-allowlisted URL is dropped (not opened): see externalLinks.ts.
-      if (isAllowedExternalUrl(url)) {
-        setImmediate(() => void shell.openExternal(url));
+      const normalized = normalizeAllowedExternalUrl(url);
+      if (normalized) {
+        setImmediate(() => void shell.openExternal(normalized));
       }
       return { action: 'deny' };
     });

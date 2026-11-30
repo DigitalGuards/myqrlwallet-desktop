@@ -25,15 +25,24 @@ const { chainId: EXPECTED_CHAIN_ID, genesisHash: EXPECTED_GENESIS_HASH } = pinne
 
 interface FetchArgs { url: string; body: unknown }
 let calls: FetchArgs[] = [];
-let responder: (url: string) => Response | Error;
-let identityOverride: ((url: string, method: string) => Response | undefined) | undefined;
+let responder: (url: string, id: unknown) => Response | Error;
+let identityOverride:
+  | ((url: string, method: string, id: unknown) => Response | undefined)
+  | undefined;
 
-function rpcOk(result: unknown): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { status: 200 });
+const HASH_1 = `0x${'11'.repeat(32)}`;
+const HASH_2 = `0x${'22'.repeat(32)}`;
+const HASH_3 = `0x${'33'.repeat(32)}`;
+const HASH_4 = `0x${'44'.repeat(32)}`;
+const HASH_EXPECTED = `0x${'ee'.repeat(32)}`;
+const HASH_NEVER = `0x${'ff'.repeat(32)}`;
+
+function rpcOk(result: unknown, id: unknown = 1): Response {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { status: 200 });
 }
 
-function rpcErr(message: string): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32000, message } }), {
+function rpcErr(message: string, id: unknown = 1): Response {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message } }), {
     status: 200,
   });
 }
@@ -47,18 +56,18 @@ beforeEach(() => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const request: unknown = JSON.parse(String(init?.body));
     assert.ok(isRecord(request));
-    const { method } = request;
+    const { id, method } = request;
     assert.ok(typeof method === 'string');
-    const override = identityOverride?.(url, method);
+    const override = identityOverride?.(url, method, id);
     if (override) return Promise.resolve(override);
     if (method === 'qrl_getBlockByNumber') {
-      return Promise.resolve(rpcOk({ hash: EXPECTED_GENESIS_HASH }));
+      return Promise.resolve(rpcOk({ hash: EXPECTED_GENESIS_HASH }, id));
     }
     if (method === 'qrl_chainId') {
-      return Promise.resolve(rpcOk(`0x${EXPECTED_CHAIN_ID.toString(16)}`));
+      return Promise.resolve(rpcOk(`0x${EXPECTED_CHAIN_ID.toString(16)}`, id));
     }
     calls.push({ url, body: init?.body });
-    const out = responder(url);
+    const out = responder(url, id);
     if (out instanceof Error) return Promise.reject(out);
     return Promise.resolve(out);
   });
@@ -85,25 +94,26 @@ function connReset(): Error {
 }
 
 test('primary transport failure fails over to the secondary', async () => {
-  responder = (url) => (url.includes('primary') ? connReset() : rpcOk('0xhash1'));
+  responder = (url, id) => (url.includes('primary') ? connReset() : rpcOk(HASH_1, id));
   const { transactionHash } = await rpc.sendRawTransaction('0xdead');
-  assert.equal(transactionHash, '0xhash1');
+  assert.equal(transactionHash, HASH_1);
   assert.equal(calls.length, 2);
   assert.ok(calls[0]?.url.includes('primary'));
   assert.ok(calls[1]?.url.includes('secondary'));
 });
 
 test('a JSON-RPC rejection from the primary surfaces and never touches the secondary', async () => {
-  responder = (url) => (url.includes('primary') ? rpcErr('nonce too low') : rpcOk('0xnever'));
+  responder = (url, id) =>
+    url.includes('primary') ? rpcErr('nonce too low', id) : rpcOk(HASH_NEVER, id);
   await assert.rejects(rpc.sendRawTransaction('0xdead'), /nonce too low/);
   assert.equal(calls.length, 1, 'secondary must not be contacted');
 });
 
 test('a non-2xx gateway response counts as transport and fails over', async () => {
-  responder = (url) =>
-    url.includes('primary') ? new Response('bad gateway', { status: 502 }) : rpcOk('0xhash2');
+  responder = (url, id) =>
+    url.includes('primary') ? new Response('bad gateway', { status: 502 }) : rpcOk(HASH_2, id);
   const { transactionHash } = await rpc.sendRawTransaction('0xdead');
-  assert.equal(transactionHash, '0xhash2');
+  assert.equal(transactionHash, HASH_2);
   assert.equal(calls.length, 2);
 });
 
@@ -119,7 +129,7 @@ test('transport failure on both endpoints names the endpoint and detail', async 
 });
 
 test('reads fail over on ANY primary error, including JSON-RPC errors (unchanged semantics)', async () => {
-  responder = (url) => (url.includes('primary') ? rpcErr('boom') : rpcOk('0x539'));
+  responder = (url, id) => (url.includes('primary') ? rpcErr('boom', id) : rpcOk('0x539', id));
   assert.equal(await rpc.getBalance(`Q${'a'.repeat(128)}`), '1337');
   assert.equal(calls.length, 2);
 });
@@ -127,25 +137,25 @@ test('reads fail over on ANY primary error, including JSON-RPC errors (unchanged
 // --- 200 + non-JSON body (Cloudflare interstitial) counts as transport ------
 
 test('a 200 non-JSON body on the primary fails over to the secondary (broadcast)', async () => {
-  responder = (url) => (url.includes('primary') ? htmlInterstitial() : rpcOk('0xhash3'));
+  responder = (url, id) => (url.includes('primary') ? htmlInterstitial() : rpcOk(HASH_3, id));
   const { transactionHash } = await rpc.sendRawTransaction('0xdead');
-  assert.equal(transactionHash, '0xhash3');
+  assert.equal(transactionHash, HASH_3);
   assert.equal(calls.length, 2, 'the HTML interstitial must trigger failover');
 });
 
 test('a 200 non-JSON body on the primary fails over (reads)', async () => {
-  responder = (url) => (url.includes('primary') ? htmlInterstitial() : rpcOk('0x539'));
+  responder = (url, id) => (url.includes('primary') ? htmlInterstitial() : rpcOk('0x539', id));
   assert.equal(await rpc.getBalance(`Q${'a'.repeat(128)}`), '1337');
   assert.equal(calls.length, 2);
 });
 
 test('a 200 with neither result nor error counts as transport and fails over', async () => {
-  responder = (url) =>
+  responder = (url, id) =>
     url.includes('primary')
-      ? new Response(JSON.stringify({ jsonrpc: '2.0', id: 1 }), { status: 200 })
-      : rpcOk('0xhash4');
+      ? new Response(JSON.stringify({ jsonrpc: '2.0', id }), { status: 200 })
+      : rpcOk(HASH_4, id);
   const { transactionHash } = await rpc.sendRawTransaction('0xdead');
-  assert.equal(transactionHash, '0xhash4');
+  assert.equal(transactionHash, HASH_4);
   assert.equal(calls.length, 2);
 });
 
@@ -155,28 +165,28 @@ test('an "already known" rejection on the failover leg resolves to the expected 
   // Primary times out AFTER delivering the tx; the secondary (same pool) now
   // reports it as already known. With the signer-computed hash in hand, that
   // is a successful idempotent broadcast, not a failure.
-  responder = (url) => (url.includes('primary') ? connReset() : rpcErr('already known'));
-  const { transactionHash } = await rpc.sendRawTransaction('0xdead', '0xexpected');
-  assert.equal(transactionHash, '0xexpected');
+  responder = (url, id) => (url.includes('primary') ? connReset() : rpcErr('already known', id));
+  const { transactionHash } = await rpc.sendRawTransaction('0xdead', HASH_EXPECTED);
+  assert.equal(transactionHash, HASH_EXPECTED);
   assert.equal(calls.length, 2);
 });
 
 test('an "already known" rejection on the primary leg also resolves to the expected hash', async () => {
-  responder = () => rpcErr('known transaction');
-  const { transactionHash } = await rpc.sendRawTransaction('0xdead', '0xexpected');
-  assert.equal(transactionHash, '0xexpected');
+  responder = (_url, id) => rpcErr('known transaction', id);
+  const { transactionHash } = await rpc.sendRawTransaction('0xdead', HASH_EXPECTED);
+  assert.equal(transactionHash, HASH_EXPECTED);
   assert.equal(calls.length, 1, 'a same-hash duplicate needs no failover');
 });
 
 test('WITHOUT an expected hash, a duplicate rejection still surfaces (no fabricated success)', async () => {
-  responder = () => rpcErr('already known');
+  responder = (_url, id) => rpcErr('already known', id);
   await assert.rejects(rpc.sendRawTransaction('0xdead'), /already known/);
 });
 
 test('"nonce too low" is NOT treated as a duplicate success even with an expected hash', async () => {
   // A same-nonce tx may be a DIFFERENT tx; never fabricate success for it.
-  responder = () => rpcErr('nonce too low');
-  await assert.rejects(rpc.sendRawTransaction('0xdead', '0xexpected'), /nonce too low/);
+  responder = (_url, id) => rpcErr('nonce too low', id);
+  await assert.rejects(rpc.sendRawTransaction('0xdead', HASH_EXPECTED), /nonce too low/);
 });
 
 test('a dual transport failure chains the primary error as cause', async () => {
@@ -185,23 +195,24 @@ test('a dual transport failure chains the primary error as cause', async () => {
     assert.ok(err instanceof rpc.RpcTransportError);
     assert.match(err.message, /secondary\.example/);
     assert.ok(err.cause instanceof Error, 'primary error must be chained as cause');
-    assert.match((err.cause).message, /primary\.example/);
+    assert.match(err.cause.message, /primary\.example/);
     return true;
   });
 });
 
 test('broadcast rejects a primary with the wrong chain before sending raw bytes', async () => {
-  responder = () => rpcOk('0xnever');
-  identityOverride = (_url, method) => (method === 'qrl_chainId' ? rpcOk('0x539') : undefined);
+  responder = (_url, id) => rpcOk(HASH_NEVER, id);
+  identityOverride = (_url, method, id) =>
+    method === 'qrl_chainId' ? rpcOk('0x539', id) : undefined;
   await assert.rejects(rpc.sendRawTransaction('0xdead'), rpc.RpcIdentityError);
   assert.equal(calls.length, 0);
 });
 
 test('broadcast rejects same-chain wrong-genesis fallback without sending raw bytes there', async () => {
   responder = () => connReset();
-  identityOverride = (url, method) =>
+  identityOverride = (url, method, id) =>
     url.includes('secondary') && method === 'qrl_getBlockByNumber'
-      ? rpcOk({ hash: `0x${'0'.repeat(64)}` })
+      ? rpcOk({ hash: `0x${'0'.repeat(64)}` }, id)
       : undefined;
   await assert.rejects(rpc.sendRawTransaction('0xdead'), /does not match this v3 network/);
   assert.equal(calls.length, 1);
@@ -209,9 +220,9 @@ test('broadcast rejects same-chain wrong-genesis fallback without sending raw by
 });
 
 test('account reads only fail over to an endpoint matching the pinned genesis', async () => {
-  responder = () => rpcOk('0x42');
-  identityOverride = (url, method) =>
-    url.includes('primary') && method === 'qrl_getBlockByNumber' ? rpcOk(null) : undefined;
+  responder = (_url, id) => rpcOk('0x42', id);
+  identityOverride = (url, method, id) =>
+    url.includes('primary') && method === 'qrl_getBlockByNumber' ? rpcOk(null, id) : undefined;
   assert.equal(await rpc.getBalance(`Q${'a'.repeat(128)}`), '66');
   assert.equal(calls.length, 1);
   assert.ok(calls[0]?.url.includes('secondary'));
@@ -219,4 +230,29 @@ test('account reads only fail over to an endpoint matching the pinned genesis', 
 
 test('the main broker returns only the pinned v3 chain ID', async () => {
   assert.equal(await rpc.getChainId(), EXPECTED_CHAIN_ID);
+});
+
+test('broadcast rejects malformed hashes and mismatched expected hashes', async () => {
+  responder = (_url, id) => rpcOk('0xshort', id);
+  await assert.rejects(rpc.sendRawTransaction('0xdead'), /invalid hash/);
+
+  responder = (_url, id) => rpcOk(HASH_1, id);
+  await assert.rejects(rpc.sendRawTransaction('0xdead', HASH_EXPECTED), /mismatched transaction hash/);
+});
+
+test('mismatched JSON-RPC response id and oversized body fail over as transport errors', async () => {
+  responder = (url, id) =>
+    url.includes('primary') ? rpcOk(HASH_1, Number(id) + 999) : rpcOk(HASH_2, id);
+  const res = await rpc.sendRawTransaction('0xdead');
+  assert.equal(res.transactionHash, HASH_2);
+  assert.equal(calls.length, 2);
+
+  calls = [];
+  responder = (url, id) =>
+    url.includes('primary')
+      ? new Response('x'.repeat(2 * 1024 * 1024 + 64), { status: 200 })
+      : rpcOk(HASH_3, id);
+  const res2 = await rpc.sendRawTransaction('0xdead');
+  assert.equal(res2.transactionHash, HASH_3);
+  assert.equal(calls.length, 2);
 });

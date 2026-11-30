@@ -24,6 +24,7 @@ import { startupNetwork } from './startupNetwork';
 import { registerIpcHandlers } from './ipc';
 import {
   buildContentSecurityPolicy,
+  buildNativeSurfaceContentSecurityPolicy,
   hardenedWebPreferences,
   installContentSecurityPolicy,
   lockDownNavigation,
@@ -88,15 +89,31 @@ protocol.registerSchemesAsPrivileged([
 let booting = true;
 let mainWindow: BrowserWindow | null = null;
 let keyVaultRef: KeyVault | null = null;
+
+function ensureMainWindow(): BrowserWindow {
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+  return createWindow(false);
+}
+
+function buildUnlockDeps(keyVault: KeyVault): UnlockDeps {
+  return { getMainWindow: () => mainWindow, ensureMainWindow, signer, keyVault };
+}
+
 const signer = new SignerBridge(() => {
   // Autolock fired inside the signer (or the signer crashed): notify the
-  // renderer AND surface the native unlock window so the session can be
-  // reopened. keyVaultRef is set once the vault resolves at boot.
+  // renderer AND surface the native unlock window when at least one wallet
+  // seed exists. Skipping the lock screen on a zero-wallet install avoids a
+  // dead-end unlock prompt after an unexpected signer restart.
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(EVENTS.LOCK_STATE_CHANGED, true);
   }
   if (keyVaultRef) {
-    showUnlockWindow({ getMainWindow: () => mainWindow, signer, keyVault: keyVaultRef });
+    const vault = keyVaultRef;
+    void hasAnySeed()
+      .then((has) => {
+        if (has) showUnlockWindow(buildUnlockDeps(vault));
+      })
+      .catch(() => undefined);
   }
 });
 
@@ -255,9 +272,9 @@ function rendererDevUrl(): string | undefined {
   return !app.isPackaged ? process.env['QRL_RENDERER_DEV_URL'] : undefined;
 }
 
-function createWindow(startLocked = false): void {
+function createWindow(startLocked = false): BrowserWindow {
   const preloadPath = path.join(__dirname, '../preload/index.js');
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1100,
     height: 800,
     minWidth: 720,
@@ -270,22 +287,23 @@ function createWindow(startLocked = false): void {
     autoHideMenuBar: true,
     webPreferences: hardenedWebPreferences(preloadPath),
   });
+  mainWindow = win;
 
-  mainWindow.once('ready-to-show', () => {
+  win.once('ready-to-show', () => {
     // Stay hidden if the wallet is locked at startup: the unlock window is the
     // only thing shown until the user unlocks (single-window lock screen). This
     // is a deterministic flag resolved BEFORE the window was created, not a race
     // against showUnlockWindow assigning its window.
-    if (!startLocked) mainWindow?.show();
+    if (!startLocked) win.show();
   });
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
   });
 
   // A cold-start protocol launch reaches us before the renderer exists; the
   // ingress buffers it (deliver() sees the main frame mid-load) and flushes
   // here. Reloads re-fire this event, so a re-buffered URI is re-delivered.
-  mainWindow.webContents.on('did-finish-load', () => {
+  win.webContents.on('did-finish-load', () => {
     logMain('[ingress] renderer loaded: flushing any buffered URI');
     dappIngress.rendererReady();
   });
@@ -293,10 +311,11 @@ function createWindow(startLocked = false): void {
   const devUrl = rendererDevUrl();
   if (devUrl) {
     // Development only: keep the existing Vite server URL.
-    void mainWindow.loadURL(devUrl);
+    void win.loadURL(devUrl);
   } else {
-    void mainWindow.loadURL(APP_URLS.wallet);
+    void win.loadURL(APP_URLS.wallet);
   }
+  return win;
 }
 
 app
@@ -331,6 +350,7 @@ app
       .replace(/\s*Electron\/[^\s]+/g, '');
 
     const csp = buildContentSecurityPolicy(connectSrcOrigins());
+    const nativeSurfaceCsp = buildNativeSurfaceContentSecurityPolicy();
     // Main-only loader session: no renderer ever receives this session. The
     // default session denies file requests, including requests from workers.
     const bundleReader = session.fromPartition('bundle-reader', { cache: false });
@@ -342,7 +362,11 @@ app
           unlock: path.join(__dirname, '../unlock'),
           settings: path.join(__dirname, '../settings'),
         },
-        csp,
+        {
+          wallet: csp,
+          unlock: nativeSurfaceCsp,
+          settings: nativeSurfaceCsp,
+        },
         (url) => bundleReader.fetch(url, { bypassCustomProtocolHandlers: true }),
       ),
     );
@@ -384,15 +408,16 @@ app
 
     // Fork the signer and resolve the keyvault before exposing IPC.
     await signer.start();
+    const allowSafeStorageEnv = process.env['QRL_ALLOW_SAFESTORAGE'];
     const keyVault = await createKeyVault({
       // Off by default: the safeStorage convenience layer has no user-presence
       // gate and is same-user readable. Opt in per build if you want it on
       // Windows/Linux; macOS uses the Touch-ID vault regardless.
-      allowSafeStorageFallback: process.env.QRL_ALLOW_SAFESTORAGE === '1',
+      allowSafeStorageFallback: allowSafeStorageEnv === '1' || allowSafeStorageEnv === 'true',
     }).resolve();
     keyVaultRef = keyVault;
 
-    const unlockDeps: UnlockDeps = { getMainWindow: () => mainWindow, signer, keyVault };
+    const unlockDeps = buildUnlockDeps(keyVault);
     registerUnlockIpc(unlockDeps);
     const settingsDeps: SettingsDeps = {
       getMainWindow: () => mainWindow,
@@ -468,7 +493,23 @@ app
     if (lockedAtStartup) showUnlockWindow(unlockDeps);
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length > 0) return;
+      void Promise.all([
+        hasAnySeed(),
+        signer.status().catch(() => ({ unlocked: false, address: null, unlockExpiresAt: null })),
+      ])
+        .then(([hasSeed, st]) => {
+          if (BrowserWindow.getAllWindows().length > 0) return;
+          const startLocked = hasSeed && !st.unlocked;
+          createWindow(startLocked);
+          if (startLocked) showUnlockWindow(unlockDeps);
+        })
+        .catch(() => {
+          if (BrowserWindow.getAllWindows().length === 0) {
+            createWindow(true);
+            showUnlockWindow(unlockDeps);
+          }
+        });
     });
   })
   .catch((err: unknown) => {
