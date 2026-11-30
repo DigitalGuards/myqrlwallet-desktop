@@ -939,8 +939,11 @@ storage, BroadcastChannel namespaces and worker scopes. The handler serves
 only realpath-contained files from the selected surface's bundled directory,
 with CSP, nosniff and DNS-prefetch headers on successes and errors. Wallet
 root-absolute assets stay under the wallet origin. `worker-src 'self'` admits
-only bundled wallet workers. `GrantFileProtocolExtraPrivileges` is now false;
-all nine Electron 44 fuse choices remain explicit and strictly checked.
+only bundled wallet workers. `app://unlock` and `app://settings` carry their
+own stricter policy: bundled same-origin assets only, no workers
+(`worker-src 'none'`), and `base-uri` and `form-action` `'none'`.
+`GrantFileProtocolExtraPrivileges` is now false; all nine Electron 44 fuse
+choices remain explicit and strictly checked.
 This is the move recommended by
 [Electron's security checklist](https://www.electronjs.org/docs/latest/tutorial/security#18-avoid-usage-of-the-file-protocol-and-prefer-usage-of-custom-protocols).
 

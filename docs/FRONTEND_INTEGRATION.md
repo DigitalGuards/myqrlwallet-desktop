@@ -23,6 +23,8 @@ encoded separators, NUL and dot segments and resolves symlinks with realpath
 containment inside each surface's bundled directory. Native assets are copied
 into each native surface directory. `worker-src 'self'` admits the bundled
 wallet crypto worker; file URLs are denied from UI documents and workers.
+`app://unlock` and `app://settings` carry their own stricter policy: bundled
+same-origin assets only, no workers, and `base-uri` and `form-action` `'none'`.
 `GrantFileProtocolExtraPrivileges` is false. This is the move recommended by
 [Electron's security checklist](https://www.electronjs.org/docs/latest/tutorial/security#18-avoid-usage-of-the-file-protocol-and-prefer-usage-of-custom-protocols).
 

@@ -61,8 +61,9 @@ outside the selected surface. Main uses a private loader session for the
 contained filesystem read; that session is never assigned to web contents.
 
 Every app response, including worker scripts and errors, carries
-`buildContentSecurityPolicy`, `X-Content-Type-Options: nosniff` and
-`X-DNS-Prefetch-Control: off`. The renderer meta CSP is kept in parity by
+`X-Content-Type-Options: nosniff`, `X-DNS-Prefetch-Control: off` and a CSP:
+`buildContentSecurityPolicy` on the wallet surface, and the stricter
+`buildNativeSurfaceContentSecurityPolicy` (below) on unlock and settings. The renderer meta CSP is kept in parity by
 `scripts/build-renderer.sh`. `webRequest.onHeadersReceived` also covers the
 unpackaged `QRL_RENDERER_DEV_URL` development server.
 
@@ -104,6 +105,26 @@ myqrlwallet-frontend #421. `worker-src 'self'` allows the bundled crypto worker
 used by encrypted extension-wallet imports; generated blob workers are blocked.
 Here `'self'` is the wallet origin, so worker scripts must come from the
 wallet bundle. File URLs are denied for documents, frames and workers.
+
+`app://unlock` and `app://settings` carry their own stricter policy,
+`buildNativeSurfaceContentSecurityPolicy` in `src/main/security.ts`: bundled
+same-origin assets only, no network beyond `'self'`, no workers, and
+`base-uri` and `form-action` `'none'`. Both surfaces reach main only over their
+dedicated preload IPC.
+
+```
+default-src 'self';
+script-src 'self';
+style-src 'self' 'unsafe-inline';
+connect-src 'self';
+img-src 'self' data:;
+font-src 'self';
+object-src 'none';
+frame-ancestors 'none';
+base-uri 'none';
+form-action 'none';
+worker-src 'none'
+```
 
 The [request inventory](docs/RENDERER_CSP_INVENTORY.md) records the pinned
 frontend, source producers, synthetic holdings, Xvfb checks and policy limits.
