@@ -31,6 +31,7 @@ import {
 } from './security';
 import { installPermissionHandlers } from './permissions';
 import { SignerBridge } from './signerBridge';
+import { showLockAfterDrop } from './sessionDrop';
 import {
   closeSettingsView,
   focusSettingsView,
@@ -99,21 +100,22 @@ function buildUnlockDeps(keyVault: KeyVault): UnlockDeps {
   return { getMainWindow: () => mainWindow, ensureMainWindow, signer, keyVault };
 }
 
-const signer = new SignerBridge(() => {
-  // Autolock fired inside the signer (or the signer crashed): notify the
-  // renderer AND surface the native unlock window when at least one wallet
-  // seed exists. Skipping the lock screen on a zero-wallet install avoids a
-  // dead-end unlock prompt after an unexpected signer restart.
+const signer = new SignerBridge((reason) => {
+  // The signer locked (autolock) or crashed: notify the renderer AND surface
+  // the native unlock window. A lock shows it synchronously; a crash shows it
+  // unless no wallet is left, so a zero-wallet install never gets a dead-end
+  // unlock prompt (src/main/sessionDrop.ts).
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(EVENTS.LOCK_STATE_CHANGED, true);
   }
   if (keyVaultRef) {
-    const vault = keyVaultRef;
-    void hasAnySeed()
-      .then((has) => {
-        if (has) showUnlockWindow(buildUnlockDeps(vault));
-      })
-      .catch(() => undefined);
+    const deps = buildUnlockDeps(keyVaultRef);
+    void showLockAfterDrop(reason, {
+      showLockScreen: () => {
+        showUnlockWindow(deps);
+      },
+      hasAnySeed,
+    });
   }
 });
 
