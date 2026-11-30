@@ -232,12 +232,39 @@ test('the main broker returns only the pinned v3 chain ID', async () => {
   assert.equal(await rpc.getChainId(), EXPECTED_CHAIN_ID);
 });
 
-test('broadcast rejects malformed hashes and mismatched expected hashes', async () => {
-  responder = (_url, id) => rpcOk('0xshort', id);
-  await assert.rejects(rpc.sendRawTransaction('0xdead'), /invalid hash/);
+test('broadcast rejects a result that is not a 32-byte or 64-byte hash', async () => {
+  for (const result of ['0xshort', `0x${'11'.repeat(48)}`, `0x${'zz'.repeat(32)}`, 42]) {
+    responder = (_url, id) => rpcOk(result, id);
+    await assert.rejects(rpc.sendRawTransaction('0xdead', HASH_EXPECTED), /invalid hash/);
+  }
+});
 
+test('broadcast accepts a 64-byte hash and returns it when the local hash has another length', async () => {
+  const HASH_64 = `0x${'64'.repeat(64)}`;
+  responder = (_url, id) => rpcOk(HASH_64, id);
+  assert.equal((await rpc.sendRawTransaction('0xdead')).transactionHash, HASH_64);
+  assert.equal((await rpc.sendRawTransaction('0xdead', HASH_EXPECTED)).transactionHash, HASH_64);
+});
+
+test('a same-length hash mismatch returns the local hash with one warning', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => undefined);
   responder = (_url, id) => rpcOk(HASH_1, id);
-  await assert.rejects(rpc.sendRawTransaction('0xdead', HASH_EXPECTED), /mismatched transaction hash/);
+  const { transactionHash } = await rpc.sendRawTransaction('0xdead', HASH_EXPECTED);
+  assert.equal(transactionHash, HASH_EXPECTED);
+  assert.equal(calls.length, 1, 'an accepted transaction is broadcast once');
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test('a JSON-RPC error with a null id keeps the node message and is broadcast once', async () => {
+  responder = (url, id) =>
+    url.includes('primary') ? rpcErr('nonce too low', null) : rpcOk(HASH_NEVER, id);
+  await assert.rejects(rpc.sendRawTransaction('0xdead'), (err: unknown) => {
+    assert.ok(err instanceof Error);
+    assert.equal(err instanceof rpc.RpcTransportError, false);
+    assert.match(err.message, /nonce too low/);
+    return true;
+  });
+  assert.equal(calls.length, 1, 'secondary must not be contacted');
 });
 
 test('mismatched JSON-RPC response id and oversized body fail over as transport errors', async () => {

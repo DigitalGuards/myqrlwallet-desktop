@@ -80,7 +80,8 @@ export function assertFeeQuoteWithinPolicy(quote: FeeQuoteLimits): void {
 }
 
 const MAX_RPC_RESPONSE_BYTES = 2 * 1024 * 1024;
-const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
+// A transaction hash of 32 bytes, or of 64 bytes as the chain moves to them.
+const TX_HASH_RE = /^0x(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{128})$/;
 
 async function readBoundedText(res: Response, maxBytes: number): Promise<string> {
   const contentLength = res.headers.get('content-length');
@@ -184,13 +185,16 @@ async function rpcCallOn(url: string, method: string, params: unknown[]): Promis
   if (!isRecord(body)) {
     throw new RpcTransportError(`rpc ${method}: ${host} returned a non-object body`);
   }
-  if (body['id'] !== id) {
-    throw new RpcTransportError(`rpc ${method}: ${host} returned a mismatched response id`);
-  }
   const rpcError = body['error'];
   if (rpcError) {
     const message = isRecord(rpcError) ? rpcError['message'] : undefined;
     throw new Error(`rpc ${method}: ${typeof message === 'string' ? message : 'unknown error'}`);
+  }
+  // Checked after the error object: an error answer keeps its classification
+  // whatever its id (an upstream error can carry id null), so a rejected
+  // broadcast is never retried on the secondary.
+  if (body['id'] !== id) {
+    throw new RpcTransportError(`rpc ${method}: ${host} returned a mismatched response id`);
   }
   // 200 with neither result nor error is a malformed envelope (proxy noise):
   // treat as transport so it fails over like a non-JSON body.
@@ -552,10 +556,20 @@ export async function sendRawTransaction(
           `rpc qrl_sendRawTransaction: ${new URL(url).host} returned an invalid hash`,
         );
       }
-      if (expectedHash && hash.toLowerCase() !== expectedHash.toLowerCase()) {
-        throw new Error(
-          `rpc qrl_sendRawTransaction: ${new URL(url).host} returned a mismatched transaction hash`,
+      // The node has accepted the transaction by now, so a hash that differs
+      // from the local one must not fail the send: an error here would lead
+      // the user to send again. Same length: keep the locally computed hash.
+      // Different lengths (a 64-byte chain hash against the local 32-byte
+      // one): keep the node's.
+      if (
+        expectedHash &&
+        hash.length === expectedHash.length &&
+        hash.toLowerCase() !== expectedHash.toLowerCase()
+      ) {
+        logConsole.warn(
+          `rpc qrl_sendRawTransaction: ${new URL(url).host} returned a different transaction hash; using the locally computed hash`,
         );
+        return { transactionHash: expectedHash };
       }
       return { transactionHash: hash };
     } catch (err) {
