@@ -496,7 +496,11 @@ fi
   },
 );
 
-/** Puts a fake gpg on PATH that writes --output first and fails for artifacts named *bad*. */
+/**
+ * Puts a fake gpg on PATH. It fails without writing for artifacts named
+ * *nowrite* (as gpg does for an unknown key), and writes --output first and
+ * then fails for artifacts named *bad*.
+ */
 async function withFakeGpg(
   t: TestContext,
   keyId: string | undefined,
@@ -519,6 +523,10 @@ for arg in "$@"; do
   if [[ "$prev" == "--output" ]]; then out="$arg"; fi
   prev="$arg"
 done
+if [[ "\${@: -1}" == *nowrite* ]]; then
+  echo "simulated gpg failure before writing" >&2
+  exit 2
+fi
 printf 'partial signature\\n' > "$out"
 if [[ "\${@: -1}" == *bad* ]]; then
   echo "simulated gpg failure" >&2
@@ -542,22 +550,34 @@ fi
 }
 
 test(
-  'pgp-sign removes the signatures this run wrote when signing fails partway',
+  'pgp-sign removes the signatures of the artifacts it reached when signing fails partway',
   { skip: process.platform === 'win32' },
   async (t) => {
+    const errors = t.mock.method(console, 'error', () => undefined);
+    const removedLines = (): string[] => {
+      const lines = errors.mock.calls
+        .map((call) => String(call.arguments[0]))
+        .filter((line) => line.includes('removed'));
+      errors.mock.resetCalls();
+      return lines;
+    };
     await withFakeGpg(t, 'TESTKEY1234', async (dir) => {
       const good = ['a.AppImage', 'b.deb'].map((name) => path.join(dir, name));
       const bad = path.join(dir, 'bad.rpm');
-      for (const file of [...good, bad]) writeFileSync(file, 'payload');
+      const noWrite = path.join(dir, 'nowrite.rpm');
+      for (const file of [...good, bad, noWrite]) writeFileSync(file, 'payload');
       // A signature from an earlier run for another artifact is left alone.
       const unrelated = path.join(dir, 'older.exe.asc');
       writeFileSync(unrelated, 'older signature');
+      // A signature from an earlier run next to the artifact that now fails goes.
+      writeFileSync(`${bad}.asc`, 'older signature');
 
       await assert.rejects(pgpSign({ artifactPaths: [...good, bad] }), /failed to sign/);
       for (const file of [...good, bad]) {
         assert.equal(existsSync(`${file}.asc`), false, `${file}.asc removed`);
       }
       assert.equal(existsSync(unrelated), true);
+      assert.deepEqual(removedLines(), ['[pgp-sign] removed 3 signature file(s)']);
 
       await assert.rejects(
         pgpSign({ artifactPaths: [...good, path.join(dir, 'missing.AppImage')] }),
@@ -566,6 +586,21 @@ test(
       for (const file of good) {
         assert.equal(existsSync(`${file}.asc`), false, `${file}.asc removed`);
       }
+      assert.deepEqual(removedLines(), ['[pgp-sign] removed 2 signature file(s)']);
+
+      // gpg fails before writing; the earlier run's signature still goes.
+      const [first] = good;
+      assert.ok(first);
+      writeFileSync(`${noWrite}.asc`, 'older signature');
+      await assert.rejects(pgpSign({ artifactPaths: [first, noWrite] }), /failed to sign/);
+      assert.equal(existsSync(`${first}.asc`), false);
+      assert.equal(existsSync(`${noWrite}.asc`), false, 'older signature removed');
+      assert.deepEqual(removedLines(), ['[pgp-sign] removed 2 signature file(s)']);
+
+      // Only files that were there are counted.
+      await assert.rejects(pgpSign({ artifactPaths: [first, noWrite] }), /failed to sign/);
+      assert.deepEqual(removedLines(), ['[pgp-sign] removed 1 signature file(s)']);
+      assert.equal(existsSync(unrelated), true);
     });
   },
 );
