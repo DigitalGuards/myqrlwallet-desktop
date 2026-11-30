@@ -28,26 +28,10 @@ SRC="${SCRIPT_DIR}/KeychainHelper.swift"
 
 mkdir -p "$(dirname "$OUT")"
 
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-
-ARM64_OUT="${TMP_DIR}/qrl-keychain-helper-arm64"
-X86_64_OUT="${TMP_DIR}/qrl-keychain-helper-x86_64"
-
 swiftc -O \
-  -target arm64-apple-macos13.0 \
   -framework Security \
   -framework LocalAuthentication \
-  -o "$ARM64_OUT" \
+  -o "$OUT" \
   "$SRC"
 
-swiftc -O \
-  -target x86_64-apple-macos13.0 \
-  -framework Security \
-  -framework LocalAuthentication \
-  -o "$X86_64_OUT" \
-  "$SRC"
-
-lipo -create -output "$OUT" "$ARM64_OUT" "$X86_64_OUT"
-
-echo "build.sh: compiled universal binary $OUT (arm64 + x86_64)"
+echo "build.sh: compiled $OUT"

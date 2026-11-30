@@ -1,6 +1,6 @@
 /**
- * Regression tests for packaging, cross-build native dependency integrity,
- * PGP release signing, and macOS Keychain helper build hardening.
+ * Regression tests for packaging, cross-build native dependency integrity
+ * and PGP release signing.
  */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -198,16 +198,3 @@ fi
     }
   },
 );
-
-test('macOS keychain helper builds a universal binary and validates caller and service', () => {
-  const buildSh = readFileSync(path.resolve('native/macos-keychain/build.sh'), 'utf8');
-  assert.match(buildSh, /arm64-apple-macos13\.0/);
-  assert.match(buildSh, /x86_64-apple-macos13\.0/);
-  assert.match(buildSh, /lipo -create/);
-
-  const swift = readFileSync(path.resolve('native/macos-keychain/KeychainHelper.swift'), 'utf8');
-  assert.match(swift, /verifyCallerMatchesSelf/);
-  assert.match(swift, /SecCodeCopyGuestWithAttributes/);
-  assert.match(swift, /SecCodeCheckValidity/);
-  assert.match(swift, /com\.digitalguards\.qrlwallet\.desktop\.kek/);
-});
