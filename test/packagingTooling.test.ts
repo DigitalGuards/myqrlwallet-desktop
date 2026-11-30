@@ -175,7 +175,7 @@ test('electron-builder.yml packs no signing secrets and drops out/assets', () =>
 
 const X64_BINDING = '@node-rs/argon2-win32-x64-msvc';
 const ARM64_BINDING = '@node-rs/argon2-win32-arm64-msvc';
-const TARBALLS: Record<string, Buffer> = {
+const TARBALLS: Record<string, Buffer<ArrayBuffer>> = {
   [X64_BINDING]: Buffer.from('fake-x64-tarball'),
   [ARM64_BINDING]: Buffer.from('fake-arm64-tarball'),
 };
@@ -184,7 +184,7 @@ const sri = (buf: Buffer): string =>
   `sha512-${crypto.createHash('sha512').update(buf).digest('base64')}`;
 const urlOf = (input: string | URL | Request): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-const tarballFor = (url: string): Buffer => {
+const tarballFor = (url: string): Buffer<ArrayBuffer> => {
   const buf = TARBALLS[url.includes('x64') ? X64_BINDING : ARM64_BINDING];
   assert.ok(buf);
   return buf;
