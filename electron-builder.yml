@@ -29,9 +29,13 @@ files:
   - '!*.md'
   - '!.env'
   - '!.env.*'
-  - '!*.pfx'
-  - '!*.p12'
-  - '!*.p8'
+  # electron-builder matches these globs without matchBase, so a bare *.ext
+  # pattern covers the project root only. Signing containers are excluded at
+  # every depth (no dependency loads one at runtime); the other secret patterns
+  # stay at the root because a dependency may ship and need such a file.
+  - '!**/*.pfx'
+  - '!**/*.p12'
+  - '!**/*.p8'
   - '!*.pem'
   - '!*.key'
   - '!*.asc'
@@ -90,7 +94,7 @@ mac:
   extraResources:
     - from: resources
       to: .
-      filter: ['**/*', '!**/.gitkeep', '!**/README.md']
+      filter: ['**/*', '!**/.gitkeep', '!**/README.md', '!**/*.pfx', '!**/*.p12', '!**/*.p8']
 
 dmg:
   writeUpdateInfo: false

@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { Minimatch } from 'minimatch';
 import { isRecord } from '../src/shared/guards';
 
 const require = createRequire(import.meta.url);
@@ -66,23 +67,110 @@ function isPgpSignModule(value: unknown): value is PgpSignModule {
 assert.ok(isPgpSignModule(rawPgpSign));
 const pgpSign = rawPgpSign.default;
 
-test('electron-builder.yml excludes env files, keys, certificates, logs, and staging out/assets', () => {
-  const yml = readFileSync(path.resolve('electron-builder.yml'), 'utf8');
-  for (const rule of [
-    "'!.env'",
-    "'!.env.*'",
-    "'!*.pfx'",
-    "'!*.p12'",
-    "'!*.p8'",
-    "'!*.pem'",
-    "'!*.key'",
-    "'!*.asc'",
-    "'!*.log'",
-    "'!.npmrc'",
-    "'!out/assets/**'",
-  ]) {
-    assert.ok(yml.includes(rule), `expected exclusion ${rule} in electron-builder.yml`);
+interface YamlModule {
+  load: (text: string) => unknown;
+}
+const rawYaml: unknown = require('js-yaml');
+function isYamlModule(value: unknown): value is YamlModule {
+  return isRecord(value) && typeof value['load'] === 'function';
+}
+assert.ok(isYamlModule(rawYaml));
+const yaml = rawYaml;
+
+function stringList(value: unknown): string[] {
+  assert.ok(Array.isArray(value));
+  return value.map((item) => {
+    assert.equal(typeof item, 'string');
+    return String(item);
+  });
+}
+
+/**
+ * electron-builder 26's file filter (app-builder-lib fileMatcher.js and
+ * util/filter.js): minimatch with { dot: true } and no matchBase, patterns in
+ * order, a negated pattern only re-tested once a path matched.
+ */
+function builderFilter(patterns: readonly string[]): (relative: string) => boolean {
+  const parsed: Minimatch[] = [];
+  for (const raw of patterns) {
+    const pattern = path.posix.normalize(raw.startsWith('./') ? raw.slice(2) : raw);
+    const matcher = new Minimatch(pattern, { dot: true });
+    parsed.push(matcher);
+    if (!pattern.includes('.') && !matcher.hasMagic()) {
+      parsed.push(new Minimatch(`${pattern}/**/*`, { dot: true }));
+    }
   }
+  return (relative) => {
+    let match = false;
+    for (const matcher of parsed) {
+      if (match !== matcher.negate) continue;
+      match = matcher.match(relative);
+    }
+    return match;
+  };
+}
+
+test('electron-builder.yml packs no signing secrets and drops out/assets', () => {
+  const config = yaml.load(readFileSync(path.resolve('electron-builder.yml'), 'utf8'));
+  assert.ok(isRecord(config));
+  const files = stringList(config['files']);
+  // App files: an exclusion-only list gets **/* first and node_modules apart.
+  const appFile = builderFilter(['**/*', '!**/node_modules/**', ...files]);
+  // node_modules files: **/* plus only the exclusions, matched against
+  // node_modules/<name>/<path>.
+  const moduleFile = builderFilter(['**/*', ...files.filter((p) => p.startsWith('!'))]);
+  const packed = (relative: string): boolean =>
+    relative.startsWith('node_modules/') ? moduleFile(relative) : appFile(relative);
+
+  for (const excluded of [
+    '.env',
+    '.env.production',
+    '.npmrc',
+    'win.pfx',
+    'mac.p12',
+    'AuthKey_TEST.p8',
+    'server.pem',
+    'signing.key',
+    'SHA256SUMS.asc',
+    'build.log',
+    'certs/win.pfx',
+    'certs/mac.p12',
+    'keys/AuthKey_TEST.p8',
+    'node_modules/x/bundled.pfx',
+    'out/assets/a.js',
+  ]) {
+    assert.equal(packed(excluded), false, `${excluded} is excluded`);
+  }
+  for (const kept of [
+    'package.json',
+    'out/main/index.js',
+    'out/renderer/index.html',
+    'out/unlock/assets/a.js',
+    'out/settings/assets/a.js',
+    'node_modules/x/ca.pem',
+    'node_modules/@node-rs/argon2/index.js',
+  ]) {
+    assert.equal(packed(kept), true, `${kept} is kept`);
+  }
+
+  const mac = config['mac'];
+  assert.ok(isRecord(mac));
+  const extraResources = mac['extraResources'];
+  assert.ok(Array.isArray(extraResources));
+  const resources: unknown = extraResources[0];
+  assert.ok(isRecord(resources));
+  assert.equal(resources['from'], 'resources');
+  const resourceFile = builderFilter(stringList(resources['filter']));
+  for (const excluded of [
+    '.gitkeep',
+    'README.md',
+    'dev.pfx',
+    'nested/dev.p12',
+    'AuthKey_TEST.p8',
+  ]) {
+    assert.equal(resourceFile(excluded), false, `resources/${excluded} is excluded`);
+  }
+  assert.equal(resourceFile('KeychainHelper'), true);
 });
 
 const X64_BINDING = '@node-rs/argon2-win32-x64-msvc';
