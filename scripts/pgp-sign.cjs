@@ -27,6 +27,22 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
 /**
+ * Remove the signature files a failed run touched, so it leaves no partial set.
+ * @param {string[]} written
+ */
+function removeWritten(written) {
+  let removed = 0;
+  for (const ascPath of written) {
+    if (!fs.existsSync(ascPath)) continue;
+    fs.rmSync(ascPath, { force: true });
+    removed += 1;
+  }
+  if (removed > 0) {
+    console.error(`[pgp-sign] removed ${removed} signature file(s)`);
+  }
+}
+
+/**
  * @param {{ artifactPaths: string[] }} buildResult
  * @returns {Promise<string[]>}
  */
@@ -39,6 +55,8 @@ exports.default = async function pgpSign(buildResult) {
 
   /** @type {string[]} */
   const signed = [];
+  /** @type {string[]} */
+  const written = [];
 
   for (const artifactPath of buildResult.artifactPaths) {
     // Never sign sidecars or update metadata: only the primary artifacts.
@@ -46,11 +64,15 @@ exports.default = async function pgpSign(buildResult) {
       continue;
     }
     if (!fs.existsSync(artifactPath)) {
-      console.warn(`[pgp-sign] artifact missing, skipped: ${artifactPath}`);
-      continue;
+      removeWritten(written);
+      throw new Error(`[pgp-sign] artifact missing: ${artifactPath}`);
     }
 
     const ascPath = `${artifactPath}.asc`;
+    // Tracked before gpg runs, also when a file from an earlier run is there:
+    // a failed signing never leaves an older signature next to a rebuilt
+    // artifact, and gpg may leave a partial file when it fails.
+    written.push(ascPath);
     try {
       execFileSync(
         'gpg',
@@ -63,6 +85,7 @@ exports.default = async function pgpSign(buildResult) {
           keyId,
           '--output',
           ascPath,
+          '--',
           artifactPath,
         ],
         { stdio: ['ignore', 'inherit', 'inherit'] },
@@ -70,10 +93,10 @@ exports.default = async function pgpSign(buildResult) {
       console.log(`[pgp-sign] signed ${artifactPath} -> ${ascPath}`);
       signed.push(ascPath);
     } catch (err) {
-      console.error(
-        `[pgp-sign] failed to sign ${artifactPath}:`,
-        err instanceof Error ? err.message : err,
-      );
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error(`[pgp-sign] failed to sign ${artifactPath}: ${detail}`);
+      removeWritten(written);
+      throw new Error(`[pgp-sign] failed to sign ${artifactPath}: ${detail}`, { cause: err });
     }
   }
 
