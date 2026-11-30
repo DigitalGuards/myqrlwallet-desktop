@@ -427,7 +427,15 @@ test('a tip or base fee that is not an RPC quantity falls back to the gasPrice t
 test('fee policy stops predatory tips without falling back to gasPrice', async () => {
   // 500 gwei tip on a 7 wei base fee exceeds the 50 gwei floor allowance.
   tipResponse = { result: `0x${(500_000_000_000n).toString(16)}` };
-  await assert.rejects(rpc.buildTransaction(REQ), rpc.FeeQuoteOutOfPolicyError);
+  await assert.rejects(rpc.buildTransaction(REQ), (err: unknown) => {
+    assert.ok(err instanceof rpc.FeeQuoteOutOfPolicyError);
+    // The web wallet's sentence, so the renderer shows the same text.
+    assert.equal(
+      err.message,
+      'The network fee quoted for this transaction is far above what this network normally charges, so the wallet stopped. Try again in a moment, and tell us if it keeps happening.',
+    );
+    return true;
+  });
   assert.ok(!methodsCalled().includes('qrl_gasPrice'));
 });
 

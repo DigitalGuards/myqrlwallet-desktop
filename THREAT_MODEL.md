@@ -140,7 +140,12 @@ not injecting into our signed process.
 - Control: encrypted seed at rest. AES-256-GCM under an Argon2id-derived KEK
   (`KDF_DEFAULTS`: Argon2id, 256 MiB, t=3; `src/shared/constants.ts`,
   `src/signer/kdf.ts`, `src/signer/aead.ts`). File is `0600`
-  (`src/main/seedFile.ts`). On every unlock the signer derives the deployed
+  (`src/main/seedFile.ts`). The wallet store, logs and safeStorage
+  directories are created at `0700`, and the log and safeStorage files at
+  `0600` (`src/main/seedFile.ts`, `src/main/log.ts`,
+  `src/keyvault/safeStorageVault.ts`). A mode is set only when its directory
+  or file is created, so an existing install keeps its earlier modes until
+  then. Windows ignores these modes. On every unlock the signer derives the deployed
   `Q` + 128 address from the authenticated seed and rejects an envelope whose
   plaintext address metadata names a different account (`src/signer/session.ts`).
 - Buys: stealing the file without the KEK leaves a password-guessing attack
@@ -672,11 +677,22 @@ fallback logs a warning.
   repeats the max cost on its own line of the bold message.
 - Buys: the 2x base-fee headroom keeps a transaction includable through
   several full blocks of base-fee rises; unused headroom is refunded.
-- Limit: the RPC endpoint is trusted for fee levels, as it was for
-  `qrl_gasPrice` before. A hostile or broken endpoint can inflate the tip,
-  which is paid in full, and the base fee, which inflates the cap. There is no
-  fee ceiling or fee warning line; the priced max cost in the confirm window is
-  the control, so the user remains the decision point.
+- Control: main refuses a fee quote of its own above the web wallet's
+  ceilings (`feeQuoteViolation`, `src/main/rpc.ts`): a tip above 20 x base fee
+  or 50 gwei, whichever is larger; a max fee above 10 x base fee plus that tip
+  allowance; and, whatever the base fee, a tip above 1,000 gwei or a max fee
+  above 10,000 gwei. The `qrl_gasPrice` fallback reports no base fee, so only
+  the two absolute ceilings apply to it. A refused quote stops the build with
+  `FeeQuoteOutOfPolicyError` and no fallback quote. There is no override: no
+  setting, variable or request field lifts a ceiling.
+- Limit: the RPC endpoint is trusted for fee levels inside those ceilings, as
+  it was for `qrl_gasPrice` before. A hostile or broken endpoint can still
+  inflate the tip, which is paid in full, and the base fee, which inflates the
+  cap, up to the ceilings. The ceilings apply to the fees main quotes. Fee
+  fields the renderer sends back for signing are checked against the IPC
+  schema and for a tip no larger than the max fee
+  (`src/main/signatureRequest.ts`); no ceiling applies to them. In both cases the priced max cost in the confirm window is the control, so the
+  user remains the decision point.
 
 **`window.qrlWallet.features` is a compatibility hint.** It tells a renderer
 which optional request fields this shell's schemas understand, so a newer

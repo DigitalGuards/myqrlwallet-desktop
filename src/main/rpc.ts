@@ -27,8 +27,9 @@ export class RpcIdentityError extends Error {}
 
 export class FeeQuoteOutOfPolicyError extends Error {
   constructor(readonly reason: string) {
+    // The web wallet's sentence (feePolicy.ts in the frontend), word for word.
     super(
-      'The network fee quoted for this transaction is far above what this network normally charges, so the wallet stopped.',
+      'The network fee quoted for this transaction is far above what this network normally charges, so the wallet stopped. Try again in a moment, and tell us if it keeps happening.',
     );
     this.name = 'FeeQuoteOutOfPolicyError';
   }
@@ -432,8 +433,9 @@ function blockGasLimit(block: LatestBlock): bigint {
  * Resolve the gas limit for a build, and report the estimate it was compared
  * against so main can remember it for the trusted confirm window.
  *
- * With no dApp-requested limit this is exactly the historical behaviour: the
- * node's estimate with a 1.2x buffer, uncapped. With one, the result is the
+ * With no dApp-requested limit the result is the node's estimate with a 1.2x
+ * buffer, clamped to the latest block's gas limit; when that block cannot be
+ * read, the buffered estimate is used as it is. With one, the result is the
  * LARGER of the request and the estimate, with both bounded by the latest
  * block's gas limit:
  *
