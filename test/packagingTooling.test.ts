@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -404,5 +405,93 @@ fi
       if (prevFail === undefined) delete process.env['MOCK_GPG_FAIL'];
       else process.env['MOCK_GPG_FAIL'] = prevFail;
     }
+  },
+);
+
+/** Puts a fake gpg on PATH that writes --output first and fails for artifacts named *bad*. */
+async function withFakeGpg(
+  t: TestContext,
+  keyId: string | undefined,
+  run: (dir: string, callLog: string) => Promise<void>,
+): Promise<void> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'qrl-pgp-sign-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binDir = path.join(dir, 'bin');
+  mkdirSync(binDir);
+  const callLog = path.join(dir, 'gpg-calls.log');
+  const fakeGpg = path.join(binDir, 'gpg');
+  writeFileSync(
+    fakeGpg,
+    `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "${callLog}"
+out=''
+prev=''
+for arg in "$@"; do
+  if [[ "$prev" == "--output" ]]; then out="$arg"; fi
+  prev="$arg"
+done
+printf 'partial signature\\n' > "$out"
+if [[ "\${@: -1}" == *bad* ]]; then
+  echo "simulated gpg failure" >&2
+  exit 2
+fi
+`,
+  );
+  chmodSync(fakeGpg, 0o755);
+  const prevPath = process.env['PATH'];
+  const prevKey = process.env['GPG_KEY_ID'];
+  process.env['PATH'] = `${binDir}:${prevPath ?? ''}`;
+  if (keyId === undefined) delete process.env['GPG_KEY_ID'];
+  else process.env['GPG_KEY_ID'] = keyId;
+  try {
+    await run(dir, callLog);
+  } finally {
+    process.env['PATH'] = prevPath;
+    if (prevKey === undefined) delete process.env['GPG_KEY_ID'];
+    else process.env['GPG_KEY_ID'] = prevKey;
+  }
+}
+
+test(
+  'pgp-sign removes the signatures this run wrote when signing fails partway',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    await withFakeGpg(t, 'TESTKEY1234', async (dir) => {
+      const good = ['a.AppImage', 'b.deb'].map((name) => path.join(dir, name));
+      const bad = path.join(dir, 'bad.rpm');
+      for (const file of [...good, bad]) writeFileSync(file, 'payload');
+      // A signature from an earlier run for another artifact is left alone.
+      const unrelated = path.join(dir, 'older.exe.asc');
+      writeFileSync(unrelated, 'older signature');
+
+      await assert.rejects(pgpSign({ artifactPaths: [...good, bad] }), /failed to sign/);
+      for (const file of [...good, bad]) {
+        assert.equal(existsSync(`${file}.asc`), false, `${file}.asc removed`);
+      }
+      assert.equal(existsSync(unrelated), true);
+
+      await assert.rejects(
+        pgpSign({ artifactPaths: [...good, path.join(dir, 'missing.AppImage')] }),
+        /artifact missing/,
+      );
+      for (const file of good) {
+        assert.equal(existsSync(`${file}.asc`), false, `${file}.asc removed`);
+      }
+    });
+  },
+);
+
+test(
+  'pgp-sign skips quietly without GPG_KEY_ID',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    await withFakeGpg(t, undefined, async (dir, callLog) => {
+      const artifact = path.join(dir, 'a.AppImage');
+      writeFileSync(artifact, 'payload');
+      assert.deepEqual(await pgpSign({ artifactPaths: [artifact] }), []);
+      assert.equal(existsSync(callLog), false, 'gpg never ran');
+      assert.equal(existsSync(`${artifact}.asc`), false);
+    });
   },
 );

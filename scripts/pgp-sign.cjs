@@ -27,6 +27,17 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
 /**
+ * Remove the signature files a failed run wrote, so it leaves no partial set.
+ * @param {string[]} written
+ */
+function removeWritten(written) {
+  for (const ascPath of written) fs.rmSync(ascPath, { force: true });
+  if (written.length > 0) {
+    console.error(`[pgp-sign] removed ${written.length} signature file(s) written by this run`);
+  }
+}
+
+/**
  * @param {{ artifactPaths: string[] }} buildResult
  * @returns {Promise<string[]>}
  */
@@ -39,6 +50,8 @@ exports.default = async function pgpSign(buildResult) {
 
   /** @type {string[]} */
   const signed = [];
+  /** @type {string[]} */
+  const written = [];
 
   for (const artifactPath of buildResult.artifactPaths) {
     // Never sign sidecars or update metadata: only the primary artifacts.
@@ -46,10 +59,15 @@ exports.default = async function pgpSign(buildResult) {
       continue;
     }
     if (!fs.existsSync(artifactPath)) {
+      removeWritten(written);
       throw new Error(`[pgp-sign] artifact missing: ${artifactPath}`);
     }
 
     const ascPath = `${artifactPath}.asc`;
+    // gpg may leave a partial file when it fails. A file from an earlier run
+    // counts as written by this run once gpg has replaced it.
+    const existedBefore = fs.existsSync(ascPath);
+    if (!existedBefore) written.push(ascPath);
     try {
       execFileSync(
         'gpg',
@@ -68,10 +86,12 @@ exports.default = async function pgpSign(buildResult) {
         { stdio: ['ignore', 'inherit', 'inherit'] },
       );
       console.log(`[pgp-sign] signed ${artifactPath} -> ${ascPath}`);
+      if (existedBefore) written.push(ascPath);
       signed.push(ascPath);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       console.error(`[pgp-sign] failed to sign ${artifactPath}: ${detail}`);
+      removeWritten(written);
       throw new Error(`[pgp-sign] failed to sign ${artifactPath}: ${detail}`, { cause: err });
     }
   }
