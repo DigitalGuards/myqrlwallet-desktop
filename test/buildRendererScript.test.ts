@@ -252,10 +252,15 @@ for (const mode of ['production', 'development'] as const) {
       const backend = {
         default: { production: 'https://qrlwallet.com', development: 'https://dev.qrlwallet.com' },
         custom: { production: 'https://wallet.example', development: 'https://staging.example' },
-        // src/main/config.ts rendererServerOrigin() names every backend https.
-        loopback: { production: 'https://127.0.0.1:3000', development: 'https://localhost:3001' },
+        // src/main/config.ts rendererServerOrigin() keeps the server's own scheme.
+        loopback: { production: 'http://127.0.0.1:3000', development: 'http://localhost:3001' },
       }[hosts][mode];
       assert.deepEqual(metaDirectives.get('img-src'), ["'self'", 'data:', backend]);
+      // The server's websocket origin follows its scheme: wss for https, ws for http.
+      assert.ok(
+        metaDirectives.get('connect-src')?.includes(backend.replace(/^http/, 'ws')),
+        `connect-src names ${backend.replace(/^http/, 'ws')}`,
+      );
       if (hosts === 'default') {
         assert.equal(meta, mode === 'production' ? DEFAULT_PRODUCTION_CSP : DEFAULT_STAGING_CSP);
       }

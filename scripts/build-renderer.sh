@@ -216,15 +216,15 @@ function parseOrigin(raw, label) {
 }
 
 const server = parseOrigin(serverRaw, 'server');
-// The server is named https and wss, loopback included:
+// The server keeps its own scheme, with ws or wss to match, as
 // src/main/config.ts rendererServerOrigin() names the image origin of the
-// response-header policy that way.
-const serverOrigin = `https://${server.host}`;
+// response-header policy.
+const serverOrigin = server.httpOrigin;
 const explorer = parseOrigin(explorerRaw, 'explorer');
 const connectSources = [
   "'self'",
   serverOrigin,
-  `wss://${server.host}`,
+  `${serverOrigin.startsWith('https:') ? 'wss' : 'ws'}://${server.host}`,
   'https://qrlwallet.com',
   'wss://qrlwallet.com',
   explorer.httpOrigin,
