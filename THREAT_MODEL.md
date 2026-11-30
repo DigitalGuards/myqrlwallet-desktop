@@ -145,9 +145,10 @@ not injecting into our signed process.
   `0600` (`src/main/seedFile.ts`, `src/main/log.ts`,
   `src/keyvault/safeStorageVault.ts`). A mode is set only when its directory
   or file is created, so an existing install keeps its earlier modes until
-  then. Windows ignores these modes. On every unlock the signer derives the deployed
-  `Q` + 128 address from the authenticated seed and rejects an envelope whose
-  plaintext address metadata names a different account (`src/signer/session.ts`).
+  then. Windows ignores these modes. On every unlock the signer derives the
+  deployed `Q` + 128 address from the authenticated seed and rejects an
+  envelope whose plaintext address metadata names a different account
+  (`src/signer/session.ts`).
 - Buys: stealing the file without the KEK leaves a password-guessing attack
   subject to Argon2id's memory and time cost.
 - Limit: a weak password is crackable offline once the file is exfiltrated.
@@ -691,8 +692,9 @@ fallback logs a warning.
   cap, up to the ceilings. The ceilings apply to the fees main quotes. Fee
   fields the renderer sends back for signing are checked against the IPC
   schema and for a tip no larger than the max fee
-  (`src/main/signatureRequest.ts`); no ceiling applies to them. In both cases the priced max cost in the confirm window is the control, so the
-  user remains the decision point.
+  (`src/main/signatureRequest.ts`); no ceiling applies to them. In both
+  cases the priced max cost in the confirm window is the control, so the user
+  remains the decision point.
 
 **`window.qrlWallet.features` is a compatibility hint.** It tells a renderer
 which optional request fields this shell's schemas understand, so a newer
