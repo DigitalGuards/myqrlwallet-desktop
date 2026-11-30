@@ -14,10 +14,7 @@ export interface SessionDropDeps {
   readonly hasAnySeed: () => Promise<boolean>;
 }
 
-export function showLockAfterDrop(
-  reason: SessionDropReason,
-  deps: SessionDropDeps,
-): Promise<void> {
+export function showLockAfterDrop(reason: SessionDropReason, deps: SessionDropDeps): Promise<void> {
   if (reason === 'lock') {
     deps.showLockScreen();
     return Promise.resolve();

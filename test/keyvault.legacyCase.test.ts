@@ -45,11 +45,12 @@ function keychainStub(items: Map<string, string>, calls: string[]): HelperRun {
   };
 }
 
-test('MacKeychainVault reads a legacy mixed-case item and deletes both spellings', async (t) => {
+test('MacKeychainVault reads a legacy mixed-case item and deletes both spellings', async () => {
   const vault = new MacKeychainVault({ helperPath: 'unused-helper', signed: true });
   const items = new Map([[MIXED, 'legacy-kek']]);
   const calls: string[] = [];
-  t.mock.method(vault as unknown as { run: HelperRun }, 'run', keychainStub(items, calls));
+  // The helper's run() is the vault's only I/O; an own property shadows it.
+  assert.ok(Reflect.set(vault, 'run', keychainStub(items, calls)));
 
   assert.equal(await vault.retrieve(MIXED), 'legacy-kek');
   assert.deepEqual(calls, [`get|${LOWER}`, `get|${MIXED}`]);

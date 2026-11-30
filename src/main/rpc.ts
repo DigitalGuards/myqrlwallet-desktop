@@ -564,8 +564,7 @@ export async function sendRawTransaction(
       // Different lengths (a 64-byte chain hash against the local 32-byte
       // one): keep the node's.
       if (
-        expectedHash &&
-        hash.length === expectedHash.length &&
+        expectedHash?.length === hash.length &&
         hash.toLowerCase() !== expectedHash.toLowerCase()
       ) {
         logConsole.warn(
