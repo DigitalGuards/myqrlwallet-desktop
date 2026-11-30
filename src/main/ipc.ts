@@ -239,6 +239,7 @@ export function registerIpcHandlers(deps: Deps): void {
 
   // ---- session ------------------------------------------------------------
   handle(IPC.UNLOCK, UnlockRequestSchema, async (req) => {
+    if (isUnlockWindowShown()) throw new Error('wallet is locked');
     const encrypted = req.address ? await readSeedByAddress(req.address) : await readActiveSeed();
     if (!encrypted) throw new Error('no wallet to unlock');
     const autolockMs = await getEffectiveAutolockMs();
@@ -278,8 +279,14 @@ export function registerIpcHandlers(deps: Deps): void {
       if (!kekHex) throw new Error('keychain unlock unavailable; password required');
       await signer.unlock({ encrypted, autolockMs, kekHex });
     }
-    // Unlocking an account selects it.
-    await setActiveAddress(encrypted.address);
+    // Unlocking an account selects it. Roll back the unlocked signer session if
+    // persisting the active pointer fails so disk and signer stay consistent.
+    try {
+      await setActiveAddress(encrypted.address);
+    } catch (err) {
+      await signer.lock().catch(() => undefined);
+      throw err;
+    }
     emitLockState(false);
     // Keep the native unlock window coherent with a renderer-driven unlock.
     notifyUnlocked();
@@ -305,6 +312,7 @@ export function registerIpcHandlers(deps: Deps): void {
   // itself (ordering invariants) is shared with the native settings panel:
   // src/main/walletRemoval.ts.
   handle(IPC.REMOVE_WALLET, RemoveWalletRequestSchema, async (req) => {
+    if (isUnlockWindowShown()) throw new Error('wallet is locked');
     await removeWalletFlow(
       {
         signer,
@@ -333,6 +341,7 @@ export function registerIpcHandlers(deps: Deps): void {
   handleNoArg(IPC.LIST_WALLETS, () => walletList());
 
   handle(IPC.SET_ACTIVE_WALLET, SetActiveWalletRequestSchema, async (req) => {
+    if (isUnlockWindowShown()) throw new Error('wallet is locked');
     const seed = await readSeedByAddress(req.address);
     if (!seed) throw new Error('no such wallet on this device');
     await setActiveAddress(seed.address);
@@ -365,9 +374,12 @@ export function registerIpcHandlers(deps: Deps): void {
     const autolockMs = await getEffectiveAutolockMs();
     const result = await signer.unlock({ encrypted, autolockMs, password, wantKek });
     if (wantKek && result.kekHex) {
-      await keyVault.store(encrypted.address, result.kekHex);
-      // result.kekHex is a JS string and cannot be truly zeroized; minimise its
-      // lifetime by dropping the only reference now. See THREAT_MODEL.md.
+      // Best-effort: the seed is already persisted and unlocked; a keychain
+      // write failure must leave wallet creation and one-time mnemonic return intact.
+      await keyVault
+        .store(encrypted.address, result.kekHex)
+        .catch((err: unknown) => logConsole.error('provision: keychain provisioning failed', err));
+      delete result.kekHex;
     }
     emitLockState(false);
     notifyUnlocked();
@@ -375,6 +387,7 @@ export function registerIpcHandlers(deps: Deps): void {
   }
 
   handle(IPC.CREATE_WALLET, CreateWalletRequestSchema, async (req) => {
+    if (isUnlockWindowShown()) throw new Error('wallet is locked');
     // The signer generates the seed and returns the mnemonic ONCE for backup.
     const { encrypted, mnemonic } = await signer.create(req.password);
     if (await readSeedByAddress(encrypted.address)) {
@@ -385,6 +398,7 @@ export function registerIpcHandlers(deps: Deps): void {
   });
 
   handle(IPC.IMPORT_WALLET, ImportWalletRequestSchema, async (req) => {
+    if (isUnlockWindowShown()) throw new Error('wallet is locked');
     const source =
       req.mnemonic !== undefined
         ? { mnemonic: req.mnemonic }

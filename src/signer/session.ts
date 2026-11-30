@@ -14,6 +14,7 @@ import { addressFromHexSeed } from './signing';
 import { wipe } from './zeroize';
 import type { EncryptedSeed } from '../shared/protocol';
 import { isQrlAddress } from '../shared/address';
+import { MAX_TIMER_MS } from '../shared/protocolGuards';
 
 interface UnlockedState {
   kek: Buffer;
@@ -35,6 +36,7 @@ function seedEnvelopeOf(enc: EncryptedSeed): AeadEnvelope {
 
 export class SignerSession {
   private state: UnlockedState | null = null;
+  private generation = 0;
 
   constructor(private readonly onAutoLock: () => void) {}
 
@@ -63,6 +65,10 @@ export class SignerSession {
     now: number,
   ): Promise<{ address: string; expiresAt: number }> {
     this.lock(); // tear down any prior session first
+    const gen = ++this.generation;
+    if (!Number.isFinite(autolockMs) || autolockMs <= 0 || autolockMs > MAX_TIMER_MS) {
+      throw new Error('invalid autolock interval');
+    }
     if (!isQrlAddress(encrypted.address)) {
       throw new Error('invalid wallet address metadata');
     }
@@ -74,6 +80,9 @@ export class SignerSession {
     }
     let retainedKek = false;
     try {
+      if (this.generation !== gen) {
+        throw new Error('unlock superseded');
+      }
       // Authenticate the ciphertext and bind its decrypted seed to the public
       // address metadata before that address can name an unlocked session.
       // Without this check a locally edited envelope could make the trusted
@@ -104,8 +113,8 @@ export class SignerSession {
       retainedKek = true;
       return { address: encrypted.address, expiresAt: now + autolockMs };
     } finally {
-      // A wrong password, corrupt ciphertext, or identity mismatch must not
-      // leave an unowned derived KEK resident in the signer process.
+      // A wrong password, corrupt ciphertext, superseded unlock, or identity
+      // mismatch leaves no derived KEK resident in the signer process.
       if (!retainedKek) wipe(kek);
     }
   }
@@ -159,6 +168,9 @@ export class SignerSession {
    * No-op while locked: the new bound arrives with the next unlock request.
    */
   setAutolock(autolockMs: number, now: number): void {
+    if (!Number.isFinite(autolockMs) || autolockMs <= 0 || autolockMs > MAX_TIMER_MS) {
+      throw new Error('invalid autolock interval');
+    }
     if (!this.state) return;
     this.state.autolockMs = autolockMs;
     this.bumpTimer(now);
@@ -184,6 +196,7 @@ export class SignerSession {
 
   /** Zeroize the KEK and drop all session state. Idempotent. */
   lock(): void {
+    this.generation += 1;
     if (this.state) {
       clearTimeout(this.state.autolockTimer);
       wipe(this.state.kek);

@@ -46,7 +46,7 @@ function logFilePath(): string | null {
     // userData derives from appData + app name (set before this runs) and is
     // available before app ready.
     const dir = logsDir();
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     resolvedPath = path.join(dir, 'main.log');
   } catch {
     resolvedPath = null;
@@ -68,7 +68,7 @@ export function logMain(message: string): void {
     } catch {
       /* first write: no file to rotate */
     }
-    appendFileSync(file, `${line}\n`);
+    appendFileSync(file, `${line}\n`, { mode: 0o600 });
   } catch {
     /* logging must never break the app */
   }

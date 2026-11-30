@@ -63,8 +63,14 @@ function nextTmpSeq(): number {
 }
 
 async function readEnvelopeFile(p: string): Promise<EncryptedSeed | null> {
+  let raw: string;
   try {
-    const raw = await fs.readFile(p, 'utf8');
+    raw = await fs.readFile(p, 'utf8');
+  } catch (err) {
+    if (errorCode(err) === 'ENOENT') return null;
+    throw err;
+  }
+  try {
     const parsed: unknown = JSON.parse(raw);
     return isEncryptedSeed(parsed) ? parsed : null;
   } catch {
@@ -79,16 +85,24 @@ async function readEnvelopeFile(p: string): Promise<EncryptedSeed | null> {
  * atomic. The single-instance lock guarantees one process, so pid+counter is
  * collision-free. */
 async function atomicWrite(p: string, contents: string): Promise<void> {
-  await fs.mkdir(path.dirname(p), { recursive: true });
+  await fs.mkdir(path.dirname(p), { recursive: true, mode: 0o700 });
   const tmp = `${p}.${process.pid}.${nextTmpSeq()}.tmp`;
   const handle = await fs.open(tmp, 'w', 0o600); // 0600: owner read/write only
   try {
     await handle.writeFile(contents, 'utf8');
     await handle.sync();
-  } finally {
-    await handle.close();
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    await fs.unlink(tmp).catch(() => undefined);
+    throw err;
   }
-  await fs.rename(tmp, p);
+  await handle.close();
+  try {
+    await fs.rename(tmp, p);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => undefined);
+    throw err;
+  }
 }
 
 // ---- wallet listing / lookup ------------------------------------------------
@@ -199,8 +213,8 @@ export async function writeSeed(enc: EncryptedSeed): Promise<void> {
   try {
     await fs.access(p);
     existsUnreadable = (await readEnvelopeFile(p)) === null;
-  } catch {
-    /* absent */
+  } catch (err) {
+    if (errorCode(err) !== 'ENOENT') throw err;
   }
   if (existsUnreadable) {
     const quarantine = `${p}.corrupt-${Date.now()}`;

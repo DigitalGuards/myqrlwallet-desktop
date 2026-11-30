@@ -41,6 +41,9 @@ export async function signWithConfirmation(
         `transaction gas limit ${req.tx.gas} exceeds the block gas limit ${blockGasLimit.toString(10)}; rebuild the transaction`,
       );
     }
+    if (BigInt(req.tx.maxPriorityFeePerGas) > BigInt(req.tx.maxFeePerGas)) {
+      throw new Error('transaction priority fee exceeds maxFeePerGas; rebuild the transaction');
+    }
     // What main remembers about building this exact transaction, so the
     // trusted confirm can name the gas limit's source, plus the ceiling an
     // unattributed limit is measured against. A miss is safe: the dialog

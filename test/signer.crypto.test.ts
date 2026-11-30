@@ -101,6 +101,52 @@ test('aesGcmEncrypt / aesGcmDecrypt round-trips and rejects tampering', async ()
   // A wrong KEK must also fail authentication, not return garbage.
   const wrongKek = await deriveKek('wrong-password', salt, FAST_KDF);
   assert.throws(() => aesGcmDecrypt(env, wrongKek), AeadAuthError, 'a wrong KEK must throw');
+
+  // Non-standard IV and tag lengths fail with AeadAuthError.
+  assert.throws(
+    () => aesGcmDecrypt({ iv: env.iv.subarray(0, 8), ciphertext: env.ciphertext, tag: env.tag }, kek),
+    AeadAuthError,
+  );
+  assert.throws(
+    () => aesGcmDecrypt({ iv: env.iv, ciphertext: env.ciphertext, tag: env.tag.subarray(0, 8) }, kek),
+    AeadAuthError,
+  );
+});
+
+test('deriveKek rejects out-of-bounds or unexpected Argon2 parameters', async () => {
+  const salt = Buffer.from('0123456789abcdef0123456789abcdef', 'hex');
+  await assert.rejects(
+    deriveKek('pw', Buffer.alloc(4), FAST_KDF),
+    /salt length out of bounds/,
+  );
+  await assert.rejects(
+    deriveKek('pw', Buffer.alloc(65), FAST_KDF),
+    /salt length out of bounds/,
+  );
+  await assert.rejects(
+    deriveKek('pw', salt, { ...FAST_KDF, algorithm: 0 }),
+    /unsupported argon2 algorithm/,
+  );
+  await assert.rejects(
+    deriveKek('pw', salt, { ...FAST_KDF, version: 0 }),
+    /unsupported argon2 version/,
+  );
+  await assert.rejects(
+    deriveKek('pw', salt, { ...FAST_KDF, outputLen: 16 }),
+    /unsupported argon2 output length/,
+  );
+  await assert.rejects(
+    deriveKek('pw', salt, { ...FAST_KDF, memoryCost: 2_000_000 }),
+    /memoryCost out of bounds/,
+  );
+  await assert.rejects(
+    deriveKek('pw', salt, { ...FAST_KDF, timeCost: 100 }),
+    /timeCost out of bounds/,
+  );
+  await assert.rejects(
+    deriveKek('pw', salt, { ...FAST_KDF, parallelism: 32 }),
+    /parallelism out of bounds/,
+  );
 });
 
 test('signMessage produces an ML-DSA-87 signature that verifies', () => {
