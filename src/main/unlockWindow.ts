@@ -226,12 +226,13 @@ export function registerUnlockIpc(deps: UnlockDeps): void {
       }
       // Unlocking an account selects it (the picker may have chosen a
       // different wallet than the previously active one). Roll back the
-      // unlocked session if persisting the active pointer fails.
+      // unlocked session if persisting the active pointer fails; the
+      // password was right, so say the unlock failed.
       try {
         await setActiveAddress(encrypted.address);
-      } catch (err) {
+      } catch {
         await deps.signer.lock().catch(() => undefined);
-        throw err;
+        return { ok: false, errorKey: 'unlock.failed' };
       }
       finishUnlock(deps);
       return { ok: true };
@@ -258,9 +259,9 @@ export function registerUnlockIpc(deps: UnlockDeps): void {
       await deps.signer.unlock({ encrypted, autolockMs: await getEffectiveAutolockMs(), kekHex });
       try {
         await setActiveAddress(encrypted.address);
-      } catch (err) {
+      } catch {
         await deps.signer.lock().catch(() => undefined);
-        throw err;
+        return { ok: false, errorKey: 'unlock.biometricFailed' };
       }
       finishUnlock(deps);
       return { ok: true };
