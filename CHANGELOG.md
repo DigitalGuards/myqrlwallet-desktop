@@ -2,6 +2,78 @@
 
 All notable changes to the MyQRLWallet desktop app are documented here.
 
+## 1.4.12 - 2026-12-06
+
+### Fixed
+
+- "Open desktop app" links from a dApp's pairing dialog reach the app on
+  Windows. Windows handed the link over with one more slash than the app
+  accepted, and the app dropped it without a message; pasting the pairing
+  code always worked (#119).
+
+### Security
+
+- Upgrade Electron from 44.11.5 to 44.12.1 in the lockfile and raise the
+  manifest's caret floor to match. It bundles Node 24.23.0 and carries
+  backported fixes from upstream ANGLE, Chromium, Dawn, dxc, icu, leveldb,
+  libvpx, Skia, V8 and zstd; Chromium stays 152.0.7977.169. See the
+  [44.11.6](https://github.com/electron/electron/releases/tag/v44.11.6),
+  [44.12.0](https://github.com/electron/electron/releases/tag/v44.12.0) and
+  [44.12.1](https://github.com/electron/electron/releases/tag/v44.12.1)
+  release notes.
+- `ws` 8.23.1 through an override (GHSA-37g9-w4hg-h9qr, #120). Below 8.23.0 a
+  peer that floods pings can exhaust memory. The app reaches `ws` through
+  `@theqrl/web3-providers-ws`; it loads the web3 library for offline signing
+  and opens no socket through it.
+- Stricter checks in the signer, the app's internal messaging, the node
+  address settings, the fee limits and the key storage (#116):
+  - The signer checks the key-derivation and encryption parameters of a seed
+    file before it uses them. A lock always wins over an unlock that is still
+    running, and an unlock that times out locks the app and shows the unlock
+    window.
+  - Wallet changes are refused while the unlock window is open. The unlock
+    and settings windows run under their own content policy, with no workers
+    and no network access.
+  - A node address set through `QRL_RPC_URL` or `QRL_RPC_URL_SECONDARY` must
+    use https, or http on a loopback host, and must carry no user name or
+    password. The app stops at startup with a clear message when a set value
+    breaks this rule.
+  - Fee quotes from the node are held to the same ceilings as the web
+    wallet's, and a quote above them is refused. Fees a connected dApp
+    supplies keep their values and show in the trusted confirmation.
+  - Node answers follow no redirects, stay under 2 MiB and must carry the id
+    of their request; a gas estimate of zero is refused.
+  - A send the node accepted is never reported as failed over the form of the
+    hash the node returns.
+  - Addresses in the key storage are checked and normalised, with a lookup
+    under the earlier spelling, so existing wallets keep working. New log and
+    wallet folders and files are created with the modes 0700 and 0600, which
+    limit them to your user on Linux and macOS.
+- Release tooling (#117): packages leave out `.env` files, npm settings, key
+  files and signing containers; `ensure-win-napi` fetches the Windows Argon2
+  bindings from the npm registry only and checks them against the lock file;
+  with `GPG_KEY_ID` set, a failed PGP signature fails the release.
+- The transaction preimage parser in the source tree refuses non-canonical
+  integers and lengths outside the safe integer range (#118). The packaged app
+  does not load this parser.
+
+### Changed
+
+- The wallet window bundles web wallet release v3.2.1 (frontend `cf22209`):
+  - A simpler approval screen for dApp requests. Approve switches on one
+    second after a request and its fee are on screen, and a line of text says
+    why a button is still waiting.
+  - dApp requests that wait for you: a request sent while the wallet was
+    closed or locked arrives when it is back, within five minutes. The dApp
+    needs `@qrlwallet/connect` 5.5.0 for this; dApps on older versions keep
+    working as before.
+  - Before a send, a token creation or an NFT transfer, the account must be
+    one of the wallet's own. A dApp name with control or text-direction
+    characters is cleaned the way the desktop's check expects, so the
+    signature request no longer fails over the name.
+- `.env.example` now says what the app has always done: only the value `1`
+  in `QRL_ALLOW_SAFESTORAGE` enables the safeStorage key vault.
+
 ## 1.4.11 - 2026-11-27
 
 ### Security
