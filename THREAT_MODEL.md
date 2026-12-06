@@ -691,6 +691,16 @@ WALLET_INFO), or spam the wallet with pairing prompts.
   launch floods (buffer depth 1); the renderer then shows an explicit consent
   modal BEFORE any relay contact. Only after consent does the audited
   dApp-connect stack (fingerprint pinning, ML-KEM handshake) run.
+- Windows shell form: when Windows starts the registered program it adds the
+  path "/" after the empty host, so the link arrives as `qrlconnect:///?q=...`
+  (or `?wake=...`). Main accepts exactly that literal prefix followed by `q=` or
+  `wake=` on every platform and on every way in (argv at cold start, a second
+  instance, macOS open-url), rewrites it to the canonical `qrlconnect://?` form
+  and then runs the unchanged shape check, so the renderer and the buffer only
+  see the canonical form. The 4KB cap applies to the canonical form, so the raw
+  shell form may be one character longer. Every other variant stays refused,
+  and the log describes a `qrlconnect:` argument by shape only (lengths, slashes
+  after the colon, whether the rewrite applied, refusing rule).
 - Buys: no silent pairing, no address disclosure without a user click, no
   consent-modal spam, and main cannot be crashed by a malformed URI (parsing
   stays in the renderer's single hostile-input parser).

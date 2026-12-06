@@ -18,7 +18,13 @@ import { APP_URLS } from '../shared/appUrls';
 import { createAppProtocolHandler } from './appProtocol';
 import { installFileAccessPolicy, migrateWalletStorage } from './storageMigration';
 import { APP_ID, connectSrcOrigins, migratesLegacyData, pinnedNetwork } from './config';
-import { DappUriIngress, extractDappUriFromArgv, isValidDappUri } from './dappUri';
+import {
+  DappUriIngress,
+  describeDappUriShape,
+  describeRefusedDappUriArg,
+  extractDappUriFromArgv,
+  findDappUriArg,
+} from './dappUri';
 import { logConsole, logMain } from './log';
 import { startupNetwork } from './startupNetwork';
 import { registerIpcHandlers } from './ipc';
@@ -248,10 +254,12 @@ app.on('second-instance', (_event, argv) => {
     // URI (clipboard mangling, truncation) from the hostile-flood rate limit.
     const result = dappIngress.offer(uri);
     logMain(
-      `[ingress] second-instance URI (${uri.length} chars, shape-valid=${isValidDappUri(uri)}) -> ${result}`,
+      `[ingress] second-instance URI (${describeDappUriShape(findDappUriArg(argv) ?? uri)}) -> ${result}`,
     );
   } else {
-    logMain(`[ingress] second-instance without qrlconnect URI (argv len=${argv.length})`);
+    logMain(
+      `[ingress] second-instance without qrlconnect URI (argv len=${argv.length}, refused qrlconnect arg: ${describeRefusedDappUriArg(argv) ?? 'none'})`,
+    );
   }
 });
 
@@ -259,9 +267,7 @@ app.on('second-instance', (_event, argv) => {
 app.on('open-url', (event, url) => {
   event.preventDefault();
   const result = dappIngress.offer(url);
-  logMain(
-    `[ingress] open-url URI (${url.length} chars, shape-valid=${isValidDappUri(url)}) -> ${result}`,
-  );
+  logMain(`[ingress] open-url URI (${describeDappUriShape(url)}) -> ${result}`);
 });
 
 const RENDERER_DIR = path.join(__dirname, '../renderer');
@@ -485,8 +491,11 @@ app
     if (coldStartUri) {
       const result = dappIngress.offer(coldStartUri);
       logMain(
-        `[ingress] cold-start URI (${coldStartUri.length} chars, shape-valid=${isValidDappUri(coldStartUri)}) -> ${result}`,
+        `[ingress] cold-start URI (${describeDappUriShape(findDappUriArg(process.argv.slice(1)) ?? coldStartUri)}) -> ${result}`,
       );
+    } else {
+      const refused = describeRefusedDappUriArg(process.argv.slice(1));
+      if (refused !== null) logMain(`[ingress] cold-start qrlconnect URI refused (${refused})`);
     }
 
     // If a wallet already exists, the freshly-forked signer is locked: gate the
