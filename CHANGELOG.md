@@ -49,7 +49,6 @@ All notable changes to the MyQRLWallet desktop app are documented here.
     under the earlier spelling, so existing wallets keep working. New log and
     wallet folders and files are created with the modes 0700 and 0600, which
     limit them to your user on Linux and macOS.
-  - `QRL_ALLOW_SAFESTORAGE` takes effect with the value `1` only.
 - Release tooling (#117): packages leave out `.env` files, npm settings, key
   files and signing containers; `ensure-win-napi` fetches the Windows Argon2
   bindings from the npm registry only and checks them against the lock file;
@@ -72,6 +71,8 @@ All notable changes to the MyQRLWallet desktop app are documented here.
     one of the wallet's own. A dApp name with control or text-direction
     characters is cleaned the way the desktop's check expects, so the
     signature request no longer fails over the name.
+- `.env.example` now says what the app has always done: only the value `1`
+  in `QRL_ALLOW_SAFESTORAGE` enables the safeStorage key vault.
 
 ## 1.4.11 - 2026-11-27
 
