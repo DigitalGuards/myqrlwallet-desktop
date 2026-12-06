@@ -504,6 +504,12 @@ overrides went away with web3 2.0.0, which pins those hardened releases
 itself. Web3 still pins them exactly, so a crypto patch release published
 before the next web3 release needs a temporary override again.
 
+`"ws@>=8.0.0 <=8.23.1": "8.23.1"` is such a temporary override:
+`@theqrl/web3-providers-ws` 2.0.0 pins `ws` 8.22.0, which carries
+GHSA-37g9-w4hg-h9qr. Remove the entry by hand once that package asks for a
+fixed `ws` itself; the `isomorphic-ws` peer range also matches the key, so it
+does not retire on its own.
+
 ## Packaging and signing
 
 Build the platform installer with electron-builder (26.x GA). Each target runs
