@@ -400,7 +400,7 @@ migration), because every earlier release ran on testnet.
 Launch day:
 
 1. Fill in both mainnet pins in `NETWORKS` (`src/main/config.ts`).
-2. Bump the frontend revision the renderer is built from: `f137af3` today in
+2. Bump the frontend revision the renderer is built from: `cf22209` today in
    `.github/workflows/ci.yml` and `docs/FRONTEND_INTEGRATION.md`. Pick a
    frontend release with mainnet support; one that lists only testnet fails
    the renderer check above.
@@ -481,10 +481,9 @@ For an isolated worktree, set `QRL_FRONTEND_DIR` to a disposable copy of the
 frontend source. The build installs its locked dependencies and builds it there,
 then stages the output into this desktop checkout.
 
-For Desktop 1.4.11, use frontend revision
-`f137af3a8e65de0d21a98962547a605af5ef9cf1`, the web wallet of the November 2026
-rollout. CI pins that same revision for this release. See the
-[1.4.11 release notes](CHANGELOG.md#1411---2026-11-27).
+For Desktop 1.4.12, use frontend revision
+`cf2220952e95ce245832a0f26a432293edaf573e`, the merge commit of web wallet
+release v3.2.1 on frontend `main`. CI pins that same revision for this release.
 
 ### Dependency pins
 
