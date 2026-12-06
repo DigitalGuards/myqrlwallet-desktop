@@ -1,6 +1,6 @@
 {
   "name": "myqrlwallet-desktop",
-  "version": "1.4.11",
+  "version": "1.4.12",
   "description": "Post-quantum QRL desktop wallet: hardened Electron shell whose isolated signer process is the sole holder of plaintext keys.",
   "author": "DigitalGuards",
   "license": "MIT",
@@ -46,7 +46,8 @@
     "brace-expansion@1": "1.1.21",
     "brace-expansion@2": "2.1.7",
     "brace-expansion@5": "5.0.12",
-    "fast-uri@>=3.0.0 <3.1.9": "3.1.9"
+    "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
+    "ws@>=8.0.0 <=8.23.1": "8.23.1"
   },
   "dependencies": {
     "@noble/hashes": "^2.2.0",
@@ -69,7 +70,7 @@
     "@typescript-eslint/eslint-plugin": "^8.18.0",
     "@typescript-eslint/parser": "^8.18.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "electron": "^44.11.5",
+    "electron": "^44.12.1",
     "electron-builder": "^26.0.0",
     "electron-vite": "^5.0.0",
     "eslint": "^10.6.0",

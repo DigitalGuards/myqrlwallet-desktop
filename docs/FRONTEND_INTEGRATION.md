@@ -23,6 +23,8 @@ encoded separators, NUL and dot segments and resolves symlinks with realpath
 containment inside each surface's bundled directory. Native assets are copied
 into each native surface directory. `worker-src 'self'` admits the bundled
 wallet crypto worker; file URLs are denied from UI documents and workers.
+`app://unlock` and `app://settings` carry their own stricter policy: bundled
+same-origin assets only, no workers, and `base-uri` and `form-action` `'none'`.
 `GrantFileProtocolExtraPrivileges` is false. This is the move recommended by
 [Electron's security checklist](https://www.electronjs.org/docs/latest/tutorial/security#18-avoid-usage-of-the-file-protocol-and-prefer-usage-of-custom-protocols).
 
@@ -310,17 +312,17 @@ Autolock state reaches the wallet UI through `onLockStateChanged`.
 
 ## Build the bundled renderer
 
-Desktop 1.4.11 uses frontend revision
-`f137af3a8e65de0d21a98962547a605af5ef9cf1`, the web wallet of the November 2026
-rollout (branch `release/2026-11-rollout-prod`). It builds on the web wallet of
+Desktop 1.4.12 uses frontend revision
+`cf2220952e95ce245832a0f26a432293edaf573e`, the merge commit of web wallet
+release v3.2.1 on frontend `main`. It contains `f137af3`, the web wallet of the
+November 2026 rollout that 1.4.11 bundles, which builds on the web wallet of
 2026-11-05 that 1.4.10 bundles and adds plain rows on the Settings page with a
 Theme row next to Language (the main process holds the choice, see
 [Colour theme](#colour-theme); the web wallet's own default is `system`), account and network re-checks before NFT
 transfers and token creation sign, error codes that match the failure for dApp
 requests, `@qrlwallet/connect` 5.2.1 and the shorscan.com explorer host.
-`.github/workflows/ci.yml` pins the same full revision. The pinned commit is
-reachable from frontend main once the frontend release is merged with a merge
-commit, and the frontend release branch stays until then.
+`.github/workflows/ci.yml` pins the same full revision. The pinned commit is on
+frontend `main`.
 
 `scripts/build-renderer.sh` (run via `npm run build:renderer:frontend`) resolves
 the frontend checkout, installs its locked dependencies, builds it and stages

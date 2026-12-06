@@ -16,6 +16,7 @@ import { LedgerError } from './errors';
 
 const TX_TYPE_DYNAMIC_FEE = 0x02;
 const FIELD_COUNT = 11;
+const NUMERIC_INDICES = [0, 1, 2, 3, 4, 6] as const;
 const TO_INDEX = 5;
 const DATA_INDEX = 7;
 const ACCESS_LIST_INDEX = 8;
@@ -49,7 +50,10 @@ function readLength(bytes: Uint8Array, offset: number, size: number): number {
     throw fail('bad length prefix');
   }
   let n = 0;
-  for (let i = 0; i < size; i++) n = n * 256 + (bytes[offset + i] ?? 0);
+  for (let i = 0; i < size; i++) {
+    n = n * 256 + (bytes[offset + i] ?? 0);
+    if (!Number.isSafeInteger(n)) throw fail('length overflows safe integer');
+  }
   if (n < 56) throw fail('non-canonical length');
   return n;
 }
@@ -98,6 +102,13 @@ export function inspectPreimage(preimage: Uint8Array): PreimageInfo {
   fields.forEach((field, i) => {
     if (field.isList !== (i === ACCESS_LIST_INDEX)) throw fail(`field ${i} has the wrong kind`);
   });
+  for (const idx of NUMERIC_INDICES) {
+    const field = fields[idx];
+    if (!field) throw fail('missing field');
+    if (field.length > 0 && preimage[field.start] === 0x00) {
+      throw fail(`field ${idx} has non-canonical leading zero`);
+    }
+  }
   const to = fields[TO_INDEX];
   const data = fields[DATA_INDEX];
   const accessList = fields[ACCESS_LIST_INDEX];

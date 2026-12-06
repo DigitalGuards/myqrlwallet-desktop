@@ -42,6 +42,7 @@ beforeEach(() => {
   globalThis.fetch = (_input: string | URL | Request, init?: { body?: unknown }) => {
     const request: unknown = JSON.parse(String(init?.body));
     assert.ok(isRecord(request));
+    const id = request['id'];
     const method = request['method'];
     const params = request['params'];
     assert.ok(typeof method === 'string' && isArray(params));
@@ -63,7 +64,7 @@ beforeEach(() => {
           return '0x0';
       }
     })();
-    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result })));
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: '2.0', id, result })));
   };
 });
 
