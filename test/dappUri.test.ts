@@ -15,6 +15,7 @@ import {
   describeDappUriShape,
   describeRefusedDappUriArg,
   extractDappUriFromArgv,
+  findDappUriArg,
   isValidDappUri,
 } from '../src/main/dappUri';
 
@@ -297,16 +298,107 @@ test('the rate limit counts a Windows shell link like any other', () => {
   assert.deepEqual(delivered, [SHELL_CANONICAL, WAKE_URI]);
 });
 
-test('dappUriRefusalRule reports a refusal exactly when the ingress refuses', () => {
-  const accepted = [URI, WAKE_URI, SHELL_URI, SHELL_WAKE_URI];
-  for (const candidate of [...accepted, ...REFUSED]) {
-    const label = JSON.stringify(candidate.slice(0, 40));
-    assert.equal(
-      dappUriRefusalRule(candidate) === null,
-      extractDappUriFromArgv([candidate]) !== null,
-      `rule and ingress agree on ${label}`,
-    );
+test('the first valid link in argv wins, in either form', () => {
+  const shellFirst = 'qrlconnect:///?q=FIRSTPAYLOAD';
+  const canonicalSecond = 'qrlconnect://?q=SECONDPAYLOAD';
+  assert.equal(
+    extractDappUriFromArgv([...WINDOWS_ARGV_HEAD, shellFirst, canonicalSecond]),
+    'qrlconnect://?q=FIRSTPAYLOAD',
+  );
+  assert.equal(findDappUriArg([...WINDOWS_ARGV_HEAD, shellFirst, canonicalSecond]), shellFirst);
+
+  const canonicalFirst = 'qrlconnect://?q=FIRSTPAYLOAD';
+  const shellSecond = 'qrlconnect:///?q=SECONDPAYLOAD';
+  assert.equal(
+    extractDappUriFromArgv([...WINDOWS_ARGV_HEAD, canonicalFirst, shellSecond]),
+    canonicalFirst,
+  );
+  assert.equal(findDappUriArg([...WINDOWS_ARGV_HEAD, canonicalFirst, shellSecond]), canonicalFirst);
+
+  // A refused lookalike in front is skipped.
+  const argv = [...WINDOWS_ARGV_HEAD, 'qrlconnect:////?q=FIRSTPAYLOAD', shellSecond];
+  assert.equal(extractDappUriFromArgv(argv), 'qrlconnect://?q=SECONDPAYLOAD');
+  assert.equal(findDappUriArg(argv), shellSecond);
+  assert.equal(findDappUriArg(WINDOWS_ARGV_HEAD), null);
+});
+
+/**
+ * Generated candidates for the agreement check: scheme spellings, slash runs,
+ * authorities and paths, query openers, keys, values, lengths around the cap
+ * and bad characters at the edges of the prefix.
+ */
+function generatedCandidates(): string[] {
+  const schemes = ['qrlconnect:', 'QRLCONNECT:', 'Qrlconnect:', 'qrlconnet:', ' qrlconnect:', ''];
+  const slashRuns = ['', '/', '//', '///', '////', '\\\\\\', '%2F%2F%2F'];
+  const tails = ['', 'host', 'host/', '/path', 'h:80/'];
+  const openers = ['?', '??', '?&', ''];
+  const keys = ['q=', 'wake=', 'Q=', 'x=', 'q', ''];
+  const values = [
+    '',
+    'TESTPAYLOAD',
+    'TESTPAYLOAD%2B1+2*3',
+    'A/B//C',
+    'TEST PAYLOAD',
+    'TEST\u0000',
+    'TESTé',
+    'TEST#F',
+    'qrlconnect:///?q=INNER',
+  ];
+  const out: string[] = [];
+  for (const scheme of schemes)
+    for (const slashes of slashRuns)
+      for (const tail of tails)
+        for (const opener of openers)
+          for (const key of keys)
+            for (const value of values) out.push(scheme + slashes + tail + opener + key + value);
+
+  const bases = [
+    'qrlconnect://?q=',
+    'qrlconnect:///?q=',
+    'qrlconnect:///?wake=',
+    'qrlconnect:////?q=',
+  ];
+  for (const base of bases) {
+    for (let total = DAPP_URI_MAX_LENGTH - 2; total <= DAPP_URI_MAX_LENGTH + 2; total++) {
+      out.push(base + 'A'.repeat(total - base.length));
+    }
   }
+
+  const badChars = [0x00, 0x09, 0x0a, 0x0d, 0x20, 0x23, 0x7f, 0x80, 0xe9, 0x2028, 0xd800, 0xfeff];
+  for (const link of [URI, SHELL_URI, WAKE_URI, SHELL_WAKE_URI]) {
+    for (const at of [0, 1, 11, 13, 14, 15, 16, 17, link.length]) {
+      for (const code of badChars) {
+        out.push(link.slice(0, at) + String.fromCharCode(code) + link.slice(at));
+      }
+    }
+  }
+  return out;
+}
+
+test('dappUriRefusalRule is null exactly when the ingress accepts, over generated inputs', () => {
+  const candidates = generatedCandidates();
+  assert.ok(candidates.length > 500, `${candidates.length} candidates`);
+  let accepted = 0;
+  const rules = new Set<string>();
+  for (const candidate of candidates) {
+    const rule = dappUriRefusalRule(candidate);
+    const ingressAccepts = extractDappUriFromArgv([candidate]) !== null;
+    if ((rule === null) !== ingressAccepts) {
+      assert.fail(`rule and ingress disagree on ${JSON.stringify(candidate.slice(0, 60))}`);
+    }
+    if (findDappUriArg([candidate]) !== (ingressAccepts ? candidate : null)) {
+      assert.fail(
+        `findDappUriArg and the ingress disagree on ${JSON.stringify(candidate.slice(0, 60))}`,
+      );
+    }
+    if (rule === null) accepted++;
+    else rules.add(rule);
+  }
+  assert.ok(accepted > 0, 'the generated set holds accepted links');
+  assert.deepEqual([...rules].sort(), ['character', 'length', 'prefix', 'query']);
+});
+
+test('dappUriRefusalRule names the rule that refuses', () => {
   assert.equal(dappUriRefusalRule('qrlconnect:////?q=TESTPAYLOAD'), 'prefix');
   assert.equal(dappUriRefusalRule('QRLCONNECT:///?q=TESTPAYLOAD'), 'prefix');
   assert.equal(dappUriRefusalRule('qrlconnect:///?q=' + 'A'.repeat(DAPP_URI_MAX_LENGTH)), 'length');
@@ -315,57 +407,111 @@ test('dappUriRefusalRule reports a refusal exactly when the ingress refuses', ()
   assert.equal(dappUriRefusalRule('qrlconnect:///?q=TESTPAYLOADé'), 'character');
   assert.equal(dappUriRefusalRule('qrlconnect:///?q='), 'query');
   assert.equal(dappUriRefusalRule('qrlconnect://?Q=TESTPAYLOAD'), 'query');
+  assert.equal(dappUriRefusalRule(SHELL_URI), null);
 });
 
-test('describeDappUriShape gives the length, the slashes after the colon and the rule', () => {
-  assert.equal(describeDappUriShape(SHELL_URI), `len=${SHELL_URI.length} slashes=3 shape=ok`);
-  assert.equal(describeDappUriShape(URI), `len=${URI.length} slashes=2 shape=ok`);
+/** Digits and fixed words only: the description grammar. */
+const SHAPE_GRAMMAR =
+  /^len=\d+( canonical-len=\d+)? slashes=\d+ rewritten=(yes|no) (shape=ok|refused=(prefix|length|character|query))$/;
+
+test('describeDappUriShape gives the lengths, the slashes after the colon, the rewrite and the rule', () => {
+  assert.equal(
+    describeDappUriShape(SHELL_URI),
+    `len=${SHELL_URI.length} canonical-len=${SHELL_CANONICAL.length} slashes=3 rewritten=yes shape=ok`,
+  );
+  assert.equal(describeDappUriShape(URI), `len=${URI.length} slashes=2 rewritten=no shape=ok`);
   assert.equal(
     describeDappUriShape('qrlconnect:////?q=TESTPAYLOAD'),
-    'len=29 slashes=4 refused=prefix',
+    'len=29 slashes=4 rewritten=no refused=prefix',
   );
   assert.equal(
     describeDappUriShape('qrlconnect:?q=TESTPAYLOAD'),
-    'len=25 slashes=0 refused=prefix',
+    'len=25 slashes=0 rewritten=no refused=prefix',
   );
-  assert.equal(describeDappUriShape('qrlconnect:///?q='), 'len=17 slashes=3 refused=query');
+  assert.equal(
+    describeDappUriShape('qrlconnect:///?q='),
+    'len=17 canonical-len=16 slashes=3 rewritten=yes refused=query',
+  );
   assert.equal(
     describeDappUriShape('qrlconnect:///?q=A/B//C'),
-    'len=23 slashes=3 shape=ok',
+    'len=23 canonical-len=22 slashes=3 rewritten=yes shape=ok',
     'slashes inside the payload are not counted',
+  );
+  // The cap applies to the canonical form: the raw shell link may be one longer.
+  const shellAtBound = 'qrlconnect:///?q=' + 'A'.repeat(DAPP_URI_MAX_LENGTH - 16);
+  assert.equal(
+    describeDappUriShape(shellAtBound),
+    `len=${DAPP_URI_MAX_LENGTH + 1} canonical-len=${DAPP_URI_MAX_LENGTH} slashes=3 rewritten=yes shape=ok`,
+  );
+  assert.equal(
+    describeDappUriShape(`${shellAtBound}A`),
+    `len=${DAPP_URI_MAX_LENGTH + 2} canonical-len=${DAPP_URI_MAX_LENGTH + 1} slashes=3 rewritten=yes refused=length`,
+  );
+  const notString: unknown = 42;
+  assert.equal(
+    Reflect.apply(describeDappUriShape, undefined, [notString]),
+    'len=0 slashes=0 rewritten=no refused=prefix',
   );
 });
 
-test('describeRefusedDappUriArg names a refused qrlconnect argument by shape only', () => {
+test('describeRefusedDappUriArg names a refused qrlconnect argument in any letter case', () => {
   assert.equal(describeRefusedDappUriArg(WINDOWS_ARGV_HEAD), null, 'no qrlconnect argument');
   assert.equal(describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, SHELL_URI]), null, 'accepted');
   assert.equal(
     describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, 'qrlconnect:////?q=TESTPAYLOAD']),
-    'len=29 slashes=4 refused=prefix',
+    'len=29 slashes=4 rewritten=no refused=prefix',
+  );
+  assert.equal(
+    describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, 'QRLCONNECT:///?q=TESTPAYLOAD']),
+    'len=28 slashes=3 rewritten=no refused=prefix',
+  );
+  assert.equal(
+    describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, 'QrlConnect://?q=TESTPAYLOAD']),
+    'len=27 slashes=2 rewritten=no refused=prefix',
   );
 });
 
-test('the shape description of a refused argument holds no character of the payload', () => {
-  // Upper case and symbols only: disjoint from the description alphabet
-  // (lower case, digits, "=" and the space).
-  const payload = 'TESTPAYLOAD%*+!~_.()';
-  const refused = [
-    `qrlconnect:////?q=${payload}`,
-    `qrlconnect:/?q=${payload}`,
-    `qrlconnect://HOST/?q=${payload}`,
-    `qrlconnect:///?q=${payload.repeat(Math.ceil(DAPP_URI_MAX_LENGTH / payload.length))}`,
-    `qrlconnect:///?q=${payload}#FRAGMENT`,
-    `qrlconnect:///?q=${payload}É`,
-    `qrlconnect://?Q=${payload}`,
-    `qrlconnect:///?X=${payload}`,
+test('the log helpers skip arguments that are not strings', () => {
+  const junk: unknown[] = [42, null, undefined, {}, Symbol('x'), ['qrlconnect://?q=TESTPAYLOAD']];
+  const mixed: unknown[] = [...junk, 'qrlconnect:////?q=TESTPAYLOAD'];
+  assert.equal(Reflect.apply(describeRefusedDappUriArg, undefined, [junk]), null);
+  assert.equal(
+    Reflect.apply(describeRefusedDappUriArg, undefined, [mixed]),
+    'len=29 slashes=4 rewritten=no refused=prefix',
+  );
+  assert.equal(Reflect.apply(findDappUriArg, undefined, [junk]), null);
+  assert.equal(Reflect.apply(extractDappUriFromArgv, undefined, [junk]), null);
+});
+
+test('the shape description depends on the shape alone', () => {
+  // Same length, slash run, rewrite and rule; different payload of the same length.
+  const other = (s: string) => s.replace(/TESTPAYLOAD/g, 'ZQXJVKWMBNY');
+  const templates = [
+    'qrlconnect:////?q=TESTPAYLOAD',
+    'qrlconnect:/?q=TESTPAYLOAD',
+    'QRLCONNECT:///?q=TESTPAYLOAD',
+    'qrlconnect://host/?q=TESTPAYLOAD',
+    `qrlconnect:///?q=${'TESTPAYLOAD'.repeat(400)}`,
+    'qrlconnect:///?q=TESTPAYLOAD#TESTPAYLOAD',
+    'qrlconnect:///?q=TESTPAYLOADé',
+    'qrlconnect://?Q=TESTPAYLOAD',
+    'qrlconnect:///?X=TESTPAYLOAD',
+    'qrlconnect:///?q=TESTPAYLOAD',
+    'qrlconnect://?wake=TESTPAYLOAD',
   ];
-  const payloadChars = new Set(`${payload}#FRAGMENTHOSQXÉ`);
-  for (const arg of refused) {
-    const shape = describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, arg]);
-    assert.ok(shape !== null, 'the argument is refused');
-    assert.match(shape, /^len=\d+ slashes=\d+ refused=(prefix|length|character|query)$/);
-    for (const ch of shape) {
-      assert.equal(payloadChars.has(ch), false, 'no payload character in the description');
+  for (const a of templates) {
+    const b = other(a);
+    assert.notEqual(a, b);
+    assert.equal(a.length, b.length);
+    const shape = describeDappUriShape(a);
+    assert.equal(describeDappUriShape(b), shape, `equal descriptions for ${shape}`);
+    assert.match(shape, SHAPE_GRAMMAR);
+    if (dappUriRefusalRule(a) !== null) {
+      assert.equal(describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, a]), shape);
+      assert.equal(describeRefusedDappUriArg([...WINDOWS_ARGV_HEAD, b]), shape);
     }
+  }
+  for (const candidate of REFUSED) {
+    assert.match(describeDappUriShape(candidate), SHAPE_GRAMMAR);
   }
 });

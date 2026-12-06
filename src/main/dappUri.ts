@@ -102,28 +102,48 @@ export function dappUriRefusalRule(raw: string): DappUriRefusalRule | null {
 }
 
 /**
+ * The raw argv argument that `extractDappUriFromArgv` takes its link from (the
+ * first one whose canonical form is accepted), or null. For the log only.
+ */
+export function findDappUriArg(argv: readonly string[]): string | null {
+  for (const arg of argv) {
+    if (isValidDappUri(toCanonicalDappUri(arg))) return arg;
+  }
+  return null;
+}
+
+/**
  * Log-safe description of a candidate by SHAPE only: its length, the run of
- * slashes directly after the first colon, and the rule that refuses it. The
- * link is a bearer capability, so no character of it is ever reproduced.
+ * slashes directly after the first colon, whether the Windows shell rewrite
+ * applied (with the canonical length when it did), and the rule that refuses
+ * it. The link is a bearer capability, so no character of it is ever
+ * reproduced.
  */
 export function describeDappUriShape(raw: string): string {
-  if (typeof raw !== 'string') return 'len=0 slashes=0 refused=prefix';
+  if (typeof raw !== 'string') return 'len=0 slashes=0 rewritten=no refused=prefix';
   const colon = raw.indexOf(':');
   let slashes = 0;
   if (colon >= 0) {
     while (raw.charCodeAt(colon + 1 + slashes) === 0x2f) slashes++;
   }
+  const canonical = toCanonicalDappUri(raw);
+  const head =
+    canonical === raw
+      ? `len=${raw.length} slashes=${slashes} rewritten=no`
+      : `len=${raw.length} canonical-len=${canonical.length} slashes=${slashes} rewritten=yes`;
   const rule = dappUriRefusalRule(raw);
-  return `len=${raw.length} slashes=${slashes} ${rule === null ? 'shape=ok' : `refused=${rule}`}`;
+  return `${head} ${rule === null ? 'shape=ok' : `refused=${rule}`}`;
 }
 
 /**
- * Shape description of the first argv argument that begins with
- * `qrlconnect:` and is refused, or null when argv holds no such argument.
+ * Shape description of the first argv argument whose scheme is `qrlconnect:`
+ * in any letter case and that is refused, or null when argv holds no such
+ * argument. Arguments that are not strings are skipped.
  */
 export function describeRefusedDappUriArg(argv: readonly string[]): string | null {
   for (const arg of argv) {
-    if (arg.startsWith('qrlconnect:') && dappUriRefusalRule(arg) !== null) {
+    if (typeof arg !== 'string') continue;
+    if (arg.slice(0, 11).toLowerCase() === 'qrlconnect:' && dappUriRefusalRule(arg) !== null) {
       return describeDappUriShape(arg);
     }
   }

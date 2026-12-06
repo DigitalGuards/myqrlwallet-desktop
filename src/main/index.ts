@@ -23,7 +23,7 @@ import {
   describeDappUriShape,
   describeRefusedDappUriArg,
   extractDappUriFromArgv,
-  isValidDappUri,
+  findDappUriArg,
 } from './dappUri';
 import { logConsole, logMain } from './log';
 import { startupNetwork } from './startupNetwork';
@@ -254,7 +254,7 @@ app.on('second-instance', (_event, argv) => {
     // URI (clipboard mangling, truncation) from the hostile-flood rate limit.
     const result = dappIngress.offer(uri);
     logMain(
-      `[ingress] second-instance URI (${uri.length} chars, shape-valid=${isValidDappUri(uri)}) -> ${result}`,
+      `[ingress] second-instance URI (${describeDappUriShape(findDappUriArg(argv) ?? uri)}) -> ${result}`,
     );
   } else {
     logMain(
@@ -491,7 +491,7 @@ app
     if (coldStartUri) {
       const result = dappIngress.offer(coldStartUri);
       logMain(
-        `[ingress] cold-start URI (${coldStartUri.length} chars, shape-valid=${isValidDappUri(coldStartUri)}) -> ${result}`,
+        `[ingress] cold-start URI (${describeDappUriShape(findDappUriArg(process.argv.slice(1)) ?? coldStartUri)}) -> ${result}`,
       );
     } else {
       const refused = describeRefusedDappUriArg(process.argv.slice(1));
