@@ -420,7 +420,7 @@ Launch day:
 
 `npm run build:renderer:frontend -- --print-env` prints the renderer build
 environment and exits without building. `test/rendererEnv.test.ts` holds the
-testnet environment to the values desktop 1.4.12 ships.
+testnet environment to the values desktop 1.4.13 ships.
 
 ## Directory map
 
@@ -484,7 +484,7 @@ then stages the output into this desktop checkout.
 For Desktop 1.4.13, use frontend revision
 `c1d4923dbcca8948f67566dd537bdf478428ed94`, the merge commit of web wallet
 release v3.3.0 on frontend `main`. CI pins that same revision for this release.
-See the [1.4.12 release notes](CHANGELOG.md#1412---2026-12-06).
+See the [1.4.13 release notes](CHANGELOG.md#1413---2026-12-08).
 
 ### Dependency pins
 
