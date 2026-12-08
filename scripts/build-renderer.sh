@@ -137,6 +137,13 @@ export VITE_V3_GENESIS_HASH="${QRL_NET_TESTNET_GENESIS_HASH}"
 # QNS registry on the v3 testnet, the same one qrlwallet.com uses: Send resolves
 # names ending in .qrl. Leave it empty to build without name resolution.
 export VITE_V3_QNS_REGISTRY="${VITE_V3_QNS_REGISTRY-${QRL_NET_TESTNET_QNS_REGISTRY}}"
+# An exported registry must be the network table's, or empty for a build
+# without names: the registry address of the previous test network (chain
+# 3151909) is the token factory on chain 3151910.
+if [[ -n "${VITE_V3_QNS_REGISTRY}" && "${VITE_V3_QNS_REGISTRY}" != "${QRL_NET_TESTNET_QNS_REGISTRY}" ]]; then
+  echo "[build-renderer] ERROR: VITE_V3_QNS_REGISTRY differs from the testnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without names." >&2
+  exit 1
+fi
 if [[ "${VITE_NODE_ENV}" == "production" ]]; then
   RENDERER_RPC_BASE="${VITE_RPC_URL_PRODUCTION}"
   export VITE_V3_SERVER_URL="${VITE_SERVER_URL_PRODUCTION}"

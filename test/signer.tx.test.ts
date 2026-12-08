@@ -119,7 +119,7 @@ test('signTransaction signs a zero-value transfer', async () => {
   assert.match(result.rawTransaction, /^0x[0-9a-fA-F]+$/);
 });
 
-test('every seed the signer derives carries the 0x prefix @theqrl/web3 2.0.0 requires', async () => {
+test('every seed the signer derives carries the 0x prefix @theqrl/web3 requires since 2.0.0', async () => {
   const mnemonic = generateMnemonic();
   const fromMnemonic = deriveSeedFromMnemonic(mnemonic);
   const body = fromMnemonic.hexSeed.slice(2);
@@ -137,17 +137,17 @@ test('every seed the signer derives carries the 0x prefix @theqrl/web3 2.0.0 req
   const signed = await signTransaction(fromMnemonic.hexSeed, tx, CHAIN_ID);
   assert.match(signed.rawTransaction, /^0x[0-9a-f]+$/);
 
-  // web3 2.0.0 refuses a string seed without the lowercase 0x prefix
+  // web3 2.0.0 and later refuse a string seed without the lowercase 0x prefix
   // (1.0.3 signed with it), which is why the stored spelling matters.
   await assert.rejects(() => signTransaction(body, tx, CHAIN_ID));
 });
 
-test('signTransaction makes no network request (web3 2.0.0 checks the node chain id only with a provider)', async (t) => {
+test('signTransaction makes no network request (web3 checks the node chain id only with a provider)', async (t) => {
   const fetchCalls = t.mock.method(globalThis, 'fetch', () =>
     Promise.reject(new Error('the signer must stay offline')),
   );
   const { hexSeed, address } = deriveSeedFromMnemonic(generateMnemonic());
-  // A chain id no node serves: with a provider, 2.0.0 would ask the node and
+  // A chain id no node serves: with a provider, web3 would ask the node and
   // refuse the mismatch. The signer has none, so it signs for the chain id
   // main passed, as before.
   const result = await signTransaction(hexSeed, unsignedTx(address, address), 4242);
@@ -160,8 +160,8 @@ test('signTransaction refuses fee and amount fields a type-2 transaction cannot 
   const base = unsignedTx(address, address);
   const overUint256 = (1n << 256n).toString();
   // The IPC schema admits 80-digit amounts; the encoder caps them at 2^256-1.
-  // Both web3 1.0.3 and 2.0.0 refuse these before signing; only the error
-  // class and text differ between them.
+  // web3 1.0.3, 2.0.0 and 6.0.0 all refuse these before signing; only the
+  // error class and text differ between them.
   const refused: UnsignedTransaction[] = [
     { ...base, maxPriorityFeePerGas: '3000000000' }, // priority fee above the fee cap
     { ...base, value: overUint256 },

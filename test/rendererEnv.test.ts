@@ -100,6 +100,16 @@ test('an explicitly empty QNS registry still builds without name resolution', ()
   );
 });
 
+test('an exported QNS registry other than the table row refuses to build', () => {
+  // The registry of the previous test network is the token factory on 3151910.
+  const old =
+    'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424';
+  const result = printEnv(SCRIPT, { VITE_V3_QNS_REGISTRY: old });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /VITE_V3_QNS_REGISTRY differs from the testnet row/);
+  assert.deepEqual(result.lines, []);
+});
+
 test('a mainnet build without pinned identity refuses to build', () => {
   const result = printEnv(SCRIPT, { QRL_NETWORK_PROFILE: 'mainnet' });
   assert.equal(result.status, 1);
