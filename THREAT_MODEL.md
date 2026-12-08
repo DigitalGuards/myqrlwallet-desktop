@@ -566,7 +566,7 @@ hashes. The scheme tag binds both the final digest and the ML-DSA-87 context.
 - **What main trusts:** the IPC sender check, strict request schema, and its
   own pinned network identity. That identity is the row of the network table
   (`src/main/config.ts` `NETWORKS`) chosen by `QRL_NETWORK_PROFILE` when the app
-  is built: `testnet` pins chain ID 3151909 and its genesis hash; `mainnet`
+  is built: `testnet` pins chain ID 3151910 and its genesis hash; `mainnet`
   pins nothing yet, so a mainnet build stops at build time and a main process
   built for it exits before it creates a data directory or makes an RPC call.
   The profile is a build-time constant that the launch environment cannot

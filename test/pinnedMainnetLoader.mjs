@@ -10,7 +10,7 @@ const shim = `import { NETWORKS, NetworkProfileError, selectNetwork } from ${con
 export * from ${config};
 const table = {
   ...NETWORKS,
-  mainnet: { ...NETWORKS.mainnet, chainId: 7, genesisHash: '0x${'ab'.repeat(32)}' },
+  mainnet: { ...NETWORKS.mainnet, chainId: 7, genesisHash: '0x${'ab'.repeat(64)}' },
 };
 const selection = selectNetwork('mainnet', table);
 export function pinnedNetwork() {

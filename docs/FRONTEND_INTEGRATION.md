@@ -312,10 +312,12 @@ Autolock state reaches the wallet UI through `onLockStateChanged`.
 
 ## Build the bundled renderer
 
-Desktop 1.4.12 uses frontend revision
-`cf2220952e95ce245832a0f26a432293edaf573e`, the merge commit of web wallet
-release v3.2.1 on frontend `main`. It contains `f137af3`, the web wallet of the
-November 2026 rollout that 1.4.11 bundles, which builds on the web wallet of
+Desktop 1.4.13 uses frontend revision
+`c1d4923dbcca8948f67566dd537bdf478428ed94`, the merge commit of web wallet
+release v3.3.0 on frontend `main`: the web wallet on the QRL 2.0 test network
+with 64-byte (Keccak-512) hashes, chain 3151910, on `@theqrl/web3` 6.0.0. It
+builds on `cf22209`, web wallet release v3.2.1, which 1.4.12 bundles. That
+release contains `f137af3`, the web wallet of the November 2026 rollout that 1.4.11 bundles, which builds on the web wallet of
 2026-11-05 that 1.4.10 bundles and adds plain rows on the Settings page with a
 Theme row next to Language (the main process holds the choice, see
 [Colour theme](#colour-theme); the web wallet's own default is `system`), account and network re-checks before NFT

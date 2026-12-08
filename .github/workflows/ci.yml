@@ -66,8 +66,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DigitalGuards/myqrlwallet-frontend
-          # Desktop 1.4.12 bundles web wallet release v3.2.1.
-          ref: cf2220952e95ce245832a0f26a432293edaf573e
+          # Desktop 1.4.13 bundles web wallet release v3.3.0.
+          ref: c1d4923dbcca8948f67566dd537bdf478428ed94
           path: out/frontend-source
           persist-credentials: false
 

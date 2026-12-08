@@ -30,10 +30,10 @@ import {
 import { startupNetwork } from '../src/main/startupNetwork';
 import { isRecord } from '../src/shared/guards';
 
-const TESTNET_GENESIS = '0xd15407991193e6c23b733dc6bf9c628deaff8f9b6e252aa0d60030952b3e3ea4';
+const TESTNET_GENESIS = '0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10';
 const TESTNET_QNS =
-  'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424';
-const MAINNET_GENESIS = `0x${'ab'.repeat(32)}`;
+  'Q71D5194EaaBF33e753b9F5ae7375C9c77F063Ed0CB2908De65D0ba00354da0bf40403Eb0247A536760625Ca6AB9bBB58B875A72c8DCdB67FEDA2266580D05405';
+const MAINNET_GENESIS = `0x${'ab'.repeat(64)}`;
 const ADDRESS = `Q${'ab'.repeat(64)}`;
 
 type Table = Readonly<Record<NetworkProfileName, NetworkTableEntry>>;
@@ -48,11 +48,11 @@ test('the testnet row keeps the values every existing install runs on', () => {
   assert.deepEqual(NETWORKS.testnet, {
     networkProfile: 'v3-private',
     userDataDir: 'v3-private',
-    chainId: 3151909,
+    chainId: 3151910,
     genesisHash: TESTNET_GENESIS,
-    rpcPath: 'testnet',
-    rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet',
-    rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet',
+    rpcPath: 'testnet512',
+    rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet512',
+    rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet512',
     qnsRegistry: TESTNET_QNS,
   });
   assert.ok(Object.isFrozen(NETWORKS) && Object.isFrozen(NETWORKS.testnet));
@@ -88,14 +88,14 @@ test('the default build is testnet and advertises v3-private with the testnet pi
   assert.equal(network.userDataDir, 'v3-private');
   assert.deepEqual(nativeNetworkCapability(network), {
     networkProfile: 'v3-private',
-    chainId: '0x301825',
+    chainId: '0x301826',
     genesisHash: TESTNET_GENESIS,
   });
   assert.deepEqual(networkBuildDefines(undefined), {
     __QRL_NETWORK_PROFILE__: '"testnet"',
     __QRL_WALLET_NETWORK__: JSON.stringify({
       networkProfile: 'v3-private',
-      chainId: '0x301825',
+      chainId: '0x301826',
       genesisHash: TESTNET_GENESIS,
     }),
   });
@@ -127,9 +127,9 @@ test('a pinned mainnet row selects its own pins, capability profile and data dir
   assert.equal(resolveNetwork('testnet', PINNED_MAINNET).userDataDir, 'v3-private');
   assert.deepEqual(rendererNetworkValues('mainnet', PINNED_MAINNET), [
     ['NETWORK_PROFILE', 'mainnet'],
-    ['TESTNET_CHAIN_ID', '0x301825'],
+    ['TESTNET_CHAIN_ID', '0x301826'],
     ['TESTNET_GENESIS_HASH', TESTNET_GENESIS],
-    ['TESTNET_RPC_PATH', 'testnet'],
+    ['TESTNET_RPC_PATH', 'testnet512'],
     ['TESTNET_QNS_REGISTRY', TESTNET_QNS],
     ['MAINNET_CHAIN_ID', '0x7'],
     ['MAINNET_GENESIS_HASH', MAINNET_GENESIS],
@@ -138,9 +138,9 @@ test('a pinned mainnet row selects its own pins, capability profile and data dir
   ]);
   assert.deepEqual(rendererNetworkValues(undefined, PINNED_MAINNET), [
     ['NETWORK_PROFILE', 'testnet'],
-    ['TESTNET_CHAIN_ID', '0x301825'],
+    ['TESTNET_CHAIN_ID', '0x301826'],
     ['TESTNET_GENESIS_HASH', TESTNET_GENESIS],
-    ['TESTNET_RPC_PATH', 'testnet'],
+    ['TESTNET_RPC_PATH', 'testnet512'],
     ['TESTNET_QNS_REGISTRY', TESTNET_QNS],
   ]);
 });
@@ -155,7 +155,7 @@ test('a mainnet identity must be complete, well formed and differ from testnet',
     ],
     [
       'testnet chain id',
-      withMainnet({ chainId: 3151909, genesisHash: MAINNET_GENESIS }),
+      withMainnet({ chainId: 3151910, genesisHash: MAINNET_GENESIS }),
       /identity must differ from testnet/,
     ],
     [
@@ -180,8 +180,8 @@ test('a mainnet identity must be complete, well formed and differ from testnet',
       withMainnet({
         chainId: 7,
         genesisHash: MAINNET_GENESIS,
-        rpcPath: 'testnet',
-        rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet',
+        rpcPath: 'testnet512',
+        rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet512',
       }),
       /RPC endpoints must differ from testnet/,
     ],
@@ -190,7 +190,7 @@ test('a mainnet identity must be complete, well formed and differ from testnet',
       withMainnet({
         chainId: 7,
         genesisHash: MAINNET_GENESIS,
-        rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet',
+        rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet512',
       }),
       /RPC endpoints must differ from testnet/,
     ],
@@ -227,11 +227,11 @@ test('a typo in the dormant mainnet row cannot stop a testnet build', () => {
     ['testnet capability profile', { networkProfile: 'v3-private' }],
     [
       'testnet endpoint',
-      { rpcPath: 'testnet', rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet' },
+      { rpcPath: 'testnet512', rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet512' },
     ],
     [
       'testnet failover endpoint',
-      { rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet' },
+      { rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet512' },
     ],
     ['malformed QNS registry', { qnsRegistry: '0x1234' }],
     ['endpoint outside its path', { rpcUrl: 'https://rpc.example/' }],
@@ -260,7 +260,7 @@ test('selectNetwork returns the pinned network or the reason the profile cannot 
   const testnet = selectNetwork('testnet');
   assert.equal(testnet.error, null);
   assert.ok(testnet.network);
-  assert.equal(testnet.network.chainId, 3151909);
+  assert.equal(testnet.network.chainId, 3151910);
   assert.equal(testnet.network.genesisHash, TESTNET_GENESIS);
 
   const pinned = selectNetwork('mainnet', PINNED_MAINNET);
@@ -321,12 +321,12 @@ test('the default build keeps the testnet pins and the v3-private data directory
         profile: 'testnet',
         userDataDir: 'v3-private',
         networkProfile: 'v3-private',
-        chainId: 3151909,
+        chainId: 3151910,
         genesisHash: TESTNET_GENESIS,
       },
       refused: null,
-      primary: 'https://qrlwallet.com/api/qrl-rpc/testnet',
-      secondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet',
+      primary: 'https://qrlwallet.com/api/qrl-rpc/testnet512',
+      secondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet512',
     });
   }
 });
@@ -436,8 +436,8 @@ process.stdout.write(JSON.stringify(seen));`;
 
 test('signer pins follow the selected profile', () => {
   assert.deepEqual(inChild('testnet', SIGN_MESSAGE), {
-    signerChainId: 3151909,
-    confirmChainId: 3151909,
+    signerChainId: 3151910,
+    confirmChainId: 3151910,
   });
   // A pinned mainnet row (test/pinnedMainnetLoader.mjs injects one through
   // selectNetwork) reaches the signer and the confirmation with its own chain id.
