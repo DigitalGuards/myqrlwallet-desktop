@@ -11,8 +11,13 @@ the shared wallet/SDK protocol tests.
 
 `signer-tx-vectors.json` pins the bytes of the signer's transaction path. Its
 raw transactions and hashes came from `signTransaction` in
-`src/signer/signing.ts` under `@theqrl/web3` 1.0.3, the lockfile of desktop
-1.4.8 (`recordedWith` lists the packages). The seed is the public test seed
+`src/signer/signing.ts` under `@theqrl/web3` 6.0.0 for chain 3151910, the test
+network with Keccak-512 hashes (desktop 1.4.13; `recordedWith` lists the
+packages). They replaced the `@theqrl/web3` 1.0.3 recordings of desktop 1.4.8
+on 8 Dec 2026 because 6.0.0 signs the Keccak-512 digest and returns a 64-byte
+hash: with the old chain id every field stayed byte-identical and the bytes
+differed from the first signature byte on, and the new network's node checked
+four of the new signatures (refused for funds only). The seed is the public test seed
 of `schemeSigningVectors`. ML-DSA-87 signing is hedged with one 32-byte draw
 from `crypto.getRandomValues`; `test/signer.txVectors.test.ts` answers that
 draw with each vector's `rnd` bytes, so a web3 build that encodes and signs

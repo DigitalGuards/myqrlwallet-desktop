@@ -372,8 +372,9 @@ const TransactionSignatureResultSchema = z
     rawTransaction: RawTransactionSchema,
     /** Signer address in the native `Q` + 128-hex-character form. */
     signer: AddressSchema,
-    /** Signer-computed transaction hash when supplied by web3. */
-    transactionHash: fixedHexSchema(32).optional(),
+    /** Signer-computed transaction hash when supplied by web3: 64 bytes on
+     * the Keccak-512 network, 32 bytes on earlier ones. */
+    transactionHash: z.union([fixedHexSchema(32), fixedHexSchema(64)]).optional(),
   })
   .strict();
 

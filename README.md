@@ -375,7 +375,7 @@ row of the network table in `src/main/config.ts` (`NETWORKS`):
 
 | Profile | Chain ID and genesis | Default RPC | Data directory | `window.qrlWallet.network.networkProfile` |
 |---|---|---|---|---|
-| `testnet` (default) | `3151909`, `0xd154...3ea4` | `https://qrlwallet.com/api/qrl-rpc/testnet`, failover to the dev proxy | `v3-private` | `v3-private` |
+| `testnet` (default) | `3151910`, `0xf086...9d10` (64-byte hashes) | `https://qrlwallet.com/api/qrl-rpc/testnet512`, failover to the dev proxy | `v3-private` | `v3-private` |
 | `mainnet` | not pinned yet | `https://qrlwallet.com/api/qrl-rpc/mainnet`, no failover | `v3-mainnet` | `v3-mainnet` |
 
 The main process, the wallet bridge and the bundled renderer

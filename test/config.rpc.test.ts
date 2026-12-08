@@ -41,8 +41,8 @@ test('unset secondary uses the dev proxy default (prod is the primary since 0.3.
     QRL_RPC_URL: undefined,
     QRL_RPC_URL_SECONDARY: undefined,
   });
-  assert.equal(primary, 'https://qrlwallet.com/api/qrl-rpc/testnet');
-  assert.equal(secondary, 'https://dev.qrlwallet.com/api/qrl-rpc/testnet');
+  assert.equal(primary, 'https://qrlwallet.com/api/qrl-rpc/testnet512');
+  assert.equal(secondary, 'https://dev.qrlwallet.com/api/qrl-rpc/testnet512');
   assert.equal(refused, null);
 });
 
@@ -107,7 +107,7 @@ test('a set RPC URL variable that is rejected stops startup and never falls back
 
 test('QRL_FRONTEND_ORIGINS filters out non-URL tokens and CSP injection attempts', () => {
   const res = resolveConfig({
-    QRL_RPC_URL: 'https://qrlwallet.com/api/qrl-rpc/testnet',
+    QRL_RPC_URL: 'https://qrlwallet.com/api/qrl-rpc/testnet512',
     QRL_RPC_URL_SECONDARY: 'none',
     QRL_FRONTEND_ORIGINS:
       "https://api.example/extra;script-src 'unsafe-inline' wss://relay.example http://remote.example http://127.0.0.1:5173",

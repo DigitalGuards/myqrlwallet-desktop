@@ -223,10 +223,18 @@ test('SignatureResult requires identical transaction aliases and a fixed-width h
     'transaction aliases must match exactly',
   );
   assert.equal(
-    SignatureResultSchema.safeParse({ ...result, transactionHash: '0x12' }).success,
-    false,
-    'transaction hash must be exactly 32 bytes',
+    SignatureResultSchema.safeParse({ ...result, transactionHash: `0x${'12'.repeat(64)}` })
+      .success,
+    true,
+    'the Keccak-512 network returns a 64-byte transaction hash',
   );
+  for (const bad of ['0x12', `0x${'12'.repeat(48)}`, `0x${'12'.repeat(65)}`]) {
+    assert.equal(
+      SignatureResultSchema.safeParse({ ...result, transactionHash: bad }).success,
+      false,
+      'transaction hash must be exactly 32 or 64 bytes',
+    );
+  }
 });
 
 test('SendRawTransactionRequest requires 0x-prefixed hex', () => {
