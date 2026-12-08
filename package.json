@@ -1,6 +1,6 @@
 {
   "name": "myqrlwallet-desktop",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "description": "Post-quantum QRL desktop wallet: hardened Electron shell whose isolated signer process is the sole holder of plaintext keys.",
   "author": "DigitalGuards",
   "license": "MIT",
@@ -54,7 +54,7 @@
     "@node-rs/argon2": "^2.0.2",
     "@theqrl/mldsa87": "^2.2.0",
     "@theqrl/wallet.js": "^6.3.0",
-    "@theqrl/web3": "2.0.0",
+    "@theqrl/web3": "6.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

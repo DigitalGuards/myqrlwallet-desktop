@@ -375,7 +375,7 @@ row of the network table in `src/main/config.ts` (`NETWORKS`):
 
 | Profile | Chain ID and genesis | Default RPC | Data directory | `window.qrlWallet.network.networkProfile` |
 |---|---|---|---|---|
-| `testnet` (default) | `3151909`, `0xd154...3ea4` | `https://qrlwallet.com/api/qrl-rpc/testnet`, failover to the dev proxy | `v3-private` | `v3-private` |
+| `testnet` (default) | `3151910`, `0xf086...9d10` (64-byte hashes) | `https://qrlwallet.com/api/qrl-rpc/testnet512`, failover to the dev proxy | `v3-private` | `v3-private` |
 | `mainnet` | not pinned yet | `https://qrlwallet.com/api/qrl-rpc/mainnet`, no failover | `v3-mainnet` | `v3-mainnet` |
 
 The main process, the wallet bridge and the bundled renderer
@@ -400,7 +400,7 @@ migration), because every earlier release ran on testnet.
 Launch day:
 
 1. Fill in both mainnet pins in `NETWORKS` (`src/main/config.ts`).
-2. Bump the frontend revision the renderer is built from: `cf22209` today in
+2. Bump the frontend revision the renderer is built from: `c1d4923` today in
    `.github/workflows/ci.yml` and `docs/FRONTEND_INTEGRATION.md`. Pick a
    frontend release with mainnet support; one that lists only testnet fails
    the renderer check above.
@@ -420,7 +420,7 @@ Launch day:
 
 `npm run build:renderer:frontend -- --print-env` prints the renderer build
 environment and exits without building. `test/rendererEnv.test.ts` holds the
-testnet environment to the values desktop 1.4.12 ships.
+testnet environment to the values desktop 1.4.13 ships.
 
 ## Directory map
 
@@ -481,17 +481,18 @@ For an isolated worktree, set `QRL_FRONTEND_DIR` to a disposable copy of the
 frontend source. The build installs its locked dependencies and builds it there,
 then stages the output into this desktop checkout.
 
-For Desktop 1.4.12, use frontend revision
-`cf2220952e95ce245832a0f26a432293edaf573e`, the merge commit of web wallet
-release v3.2.1 on frontend `main`. CI pins that same revision for this release.
-See the [1.4.12 release notes](CHANGELOG.md#1412---2026-12-06).
+For Desktop 1.4.13, use frontend revision
+`c1d4923dbcca8948f67566dd537bdf478428ed94`, the merge commit of web wallet
+release v3.3.0 on frontend `main`. CI pins that same revision for this release.
+See the [1.4.13 release notes](CHANGELOG.md#1413---2026-12-08).
 
 ### Dependency pins
 
-`@theqrl/web3` is pinned to an exact version (`2.0.0`): it encodes every
-transaction the signer signs. `test/signer.txVectors.test.ts` compares the
-signed bytes with vectors recorded under 1.0.3, so run `npm test` after any
-bump.
+`@theqrl/web3` is pinned to an exact version (`6.0.0`, as in the web wallet):
+it encodes every transaction the signer signs and, since 6.0.0, signs its
+Keccak-512 digest for the test network with 64-byte hashes.
+`test/signer.txVectors.test.ts` compares the signed bytes with vectors recorded
+under 6.0.0 for chain 3151910, so run `npm test` after any bump.
 
 `package.json` keeps one override for it,
 `"@theqrl/web3-validator": { "zod": "$zod" }`. It is a dedupe guard. The
@@ -506,8 +507,9 @@ itself. Web3 still pins them exactly, so a crypto patch release published
 before the next web3 release needs a temporary override again.
 
 `"ws@>=8.0.0 <=8.23.1": "8.23.1"` is such a temporary override:
-`@theqrl/web3-providers-ws` 2.0.0 pins `ws` 8.22.0, which carries
-GHSA-37g9-w4hg-h9qr. Remove the entry by hand once that package asks for a
+`@theqrl/web3-providers-ws` 2.0.0 pinned `ws` 8.22.0, which carries
+GHSA-37g9-w4hg-h9qr. Version 3.0.3, which web3 6.0.0 brings, pins `ws` 8.23.0,
+the first fixed release. Remove the entry by hand once that package asks for a
 fixed `ws` itself; the `isomorphic-ws` peer range also matches the key, so it
 does not retire on its own.
 
@@ -592,10 +594,10 @@ no network). The suites exercise the load-bearing signer logic directly:
   supplied `networkId` and no provider, makes no network request, binds the
   signature to `chainId`, and refuses a tx whose `from` is not the unlocked
   account or whose fee and amount fields exceed what a type-2 tx can carry.
-  Every derived seed carries the `0x` prefix `@theqrl/web3` 2.0.0 requires.
+  Every derived seed carries the `0x` prefix `@theqrl/web3` requires since 2.0.0.
   This unit test bypasses the wallet UI's RPC prerequisites.
 - `signer.txVectors.test.ts` - `signTransaction` reproduces raw transactions
-  and hashes recorded under `@theqrl/web3` 1.0.3 byte for byte, with each
+  and hashes recorded under `@theqrl/web3` 6.0.0 for chain 3151910 byte for byte, with each
   signature's 32-byte hedging draw fixed to the vector's bytes.
 - `signer.typedData.test.ts`, `typedData.limits.test.ts`, and `confirmTypedData.test.ts`
   cover canonical v1/v2 hashes and deterministic signatures, SDK-style signer

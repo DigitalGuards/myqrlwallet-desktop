@@ -30,7 +30,8 @@ const imageUrl = 'https://art.example/nft.svg';
 const ipfsUrl = 'ipfs://bafybeicspfixture/art.svg';
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#38bdf8"/></svg>';
-const genesis = '0xd15407991193e6c23b733dc6bf9c628deaff8f9b6e252aa0d60030952b3e3ea4';
+const genesis =
+  '0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10';
 const report = {
   tight,
   screens: [],
@@ -68,7 +69,7 @@ function rpc(payload) {
   let result;
   switch (method) {
     case 'qrl_chainId':
-      result = '0x301825';
+      result = '0x301826';
       break;
     case 'qrl_getBlockByNumber':
       result = { hash: genesis, number: '0x0', baseFeePerGas: '0x1' };
@@ -77,7 +78,7 @@ function rpc(payload) {
       result = true;
       break;
     case 'net_version':
-      result = '3151909';
+      result = '3151910';
       break;
     case 'qrl_getBalance':
       result = '0xde0b6b3a7640000';

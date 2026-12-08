@@ -2,6 +2,26 @@
 
 All notable changes to the MyQRLWallet desktop app are documented here.
 
+## 1.4.13 - 2026-12-08
+
+### Changed
+
+- The app runs on the new QRL 2.0 test network, chain 3151910, whose block and
+  transaction hashes are 64 bytes (Keccak-512). It reaches the network through
+  `https://qrlwallet.com/api/qrl-rpc/testnet512`, with the dev proxy as
+  failover. Wallets open as before: the profile and its data directory stay
+  `v3-private`. The new network started empty, so balances start at zero; test
+  Quanta come from the faucet at shorscan.com/faucet. Names ending in `.qrl`
+  resolve through the QNS registry the web wallet uses on this network.
+  Earlier versions use the previous test network, which is being retired:
+  update to keep using the app.
+- The bundled web wallet is release v3.3.0 (frontend `c1d4923`), the web
+  wallet on the new network.
+- `@theqrl/web3` 6.0.0, as in the web wallet: it signs the Keccak-512 digest of
+  a transaction and returns its 64-byte hash, which the check on the signer's
+  reply now accepts. The signing test vectors were recorded again under 6.0.0
+  for chain 3151910, and the network's node checked their signatures.
+
 ## 1.4.12 - 2026-12-06
 
 ### Fixed

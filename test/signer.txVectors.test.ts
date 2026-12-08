@@ -2,8 +2,15 @@
  * Byte-level regression vectors for the signer's transaction path.
  *
  * test/fixtures/signer-tx-vectors.json holds transactions that this module's
- * own signTransaction signed under @theqrl/web3 1.0.3, the lockfile desktop
- * 1.4.8 shipped (`recordedWith` names the packages). ML-DSA-87 signing is
+ * own signTransaction signed under @theqrl/web3 6.0.0 for chain 3151910, the
+ * QRL 2.0 test network with Keccak-512 hashes (desktop 1.4.13; `recordedWith`
+ * names the packages). They replaced the 1.0.3 recordings of desktop 1.4.8 on
+ * purpose: 6.0.0 signs the Keccak-512 digest of the transaction and returns a
+ * 64-byte hash. Signed under 6.0.0 with the old chain id, every vector kept
+ * its fields byte for byte and differed from the first signature byte on. The
+ * chain 3151910 node checked four of the new signatures on 8 Dec 2026 (it
+ * refused them for funds, a check it makes after the signature check); the
+ * fifth stops earlier at the node's fee cap. ML-DSA-87 signing is
  * hedged: each signature mixes in one 32-byte draw from
  * crypto.getRandomValues. These tests serve the fixture's `rnd` bytes for that
  * draw, so any web3 build that encodes and signs a transaction the same way
@@ -25,6 +32,7 @@ import { UnsignedTransactionSchema, parseSignatureResultForRequest } from '../sr
 
 const HEX_BYTES = /^0x(?:[0-9a-f]{2})+$/;
 const HEX_32 = /^0x[0-9a-f]{64}$/;
+const HEX_64 = /^0x[0-9a-f]{128}$/;
 const RND_BYTES = 32;
 
 const fixtureSchema = z
@@ -41,7 +49,7 @@ const fixtureSchema = z
             tx: UnsignedTransactionSchema,
             chainId: z.number().int().positive(),
             rawTransaction: z.string().regex(HEX_BYTES),
-            transactionHash: z.string().regex(HEX_32),
+            transactionHash: z.string().regex(HEX_64),
           })
           .strict(),
       )
@@ -74,8 +82,8 @@ function fixRandomness(t: TestContext, rnd: Uint8Array): () => number[] {
   return () => draw.mock.calls.map((call) => call.arguments[0]?.byteLength ?? -1);
 }
 
-test('the vectors were recorded under @theqrl/web3 1.0.3 for the fixture seed', () => {
-  assert.equal(fixture.recordedWith['@theqrl/web3'], '1.0.3');
+test('the vectors were recorded under @theqrl/web3 6.0.0 for the fixture seed', () => {
+  assert.equal(fixture.recordedWith['@theqrl/web3'], '6.0.0');
   assert.equal(addressFromHexSeed(fixture.hexSeed), fixture.signer);
   for (const vector of fixture.vectors) {
     assert.equal(vector.tx.from, fixture.signer, vector.label);
