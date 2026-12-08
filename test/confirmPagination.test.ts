@@ -29,7 +29,7 @@ const { BrowserWindow, dialog } = await import('electron');
 const { confirmSignature, confirmRemoveWallet } = await import('../src/main/confirm');
 const parent = new BrowserWindow();
 const request = reviewRequest(withReviewDomain(payloadWith('address[]', RECIPIENTS)));
-const context = { connectedChainId: 3151909 };
+const context = { connectedChainId: 3151910 };
 const expectedPages = summariseSignatureRequest(request, context).pages;
 const message = messageRequest(QUANTASWAP_MESSAGE, REVIEW_ORIGIN);
 const expectedMessagePages = summariseSignatureRequest(message).pages;
@@ -444,7 +444,7 @@ for (const cancelAt of [-1, 0, expectedPages.length - 1]) {
         gas: '21000',
         maxFeePerGas: '1',
         maxPriorityFeePerGas: '1',
-        chainId: 3151909,
+        chainId: 3151910,
         type: '0x2',
       },
     };

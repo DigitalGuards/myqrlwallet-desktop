@@ -114,10 +114,11 @@ echo "[build-renderer] network profile: ${QRL_NET_NETWORK_PROFILE}"
 export VITE_DESKTOP=1
 export VITE_NODE_ENV="${VITE_NODE_ENV:-production}"
 # The RPC endpoint is the backend's JSON-RPC PROXY, not the bare host: the
-# frontend builds the provider URL as `${VITE_RPC_URL_PRODUCTION}/testnet`
-# (config/networks.ts), and the proxy lives at /api/qrl-rpc, so the live URL is
-# https://qrlwallet.com/api/qrl-rpc/testnet. Pointing at the bare host makes
-# the frontend POST to /testnet, which the edge answers 405 ("Connection failed").
+# provider URL is the proxy base plus the network table's rpcPath (see
+# VITE_V3_RPC_URL below), and the proxy lives at /api/qrl-rpc, so the live URL
+# is https://qrlwallet.com/api/qrl-rpc/testnet512. Pointing at the bare host
+# makes the frontend POST to /testnet512, which the edge answers 405
+# ("Connection failed").
 export VITE_RPC_URL_PRODUCTION="${VITE_RPC_URL_PRODUCTION:-https://qrlwallet.com/api/qrl-rpc}"
 # SERVER_URL is an API base; history and IPFS consumers append their own paths.
 export VITE_SERVER_URL_PRODUCTION="${VITE_SERVER_URL_PRODUCTION:-https://qrlwallet.com/api}"
