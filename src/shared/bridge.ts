@@ -66,7 +66,7 @@ export interface QrlWalletFeatures {
  */
 export interface QrlWalletNetwork {
   readonly networkProfile: 'v3-private' | 'v3-mainnet';
-  /** Hex chain id, e.g. `0x301826`. */
+  /** Hex chain id, e.g. `0x7e7e`. */
   readonly chainId: string;
   /** Lowercase genesis block hash. */
   readonly genesisHash: string;

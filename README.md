@@ -375,7 +375,7 @@ row of the network table in `src/main/config.ts` (`NETWORKS`):
 
 | Profile | Chain ID and genesis | Default RPC | Data directory | `window.qrlWallet.network.networkProfile` |
 |---|---|---|---|---|
-| `testnet` (default) | `3151910`, `0xf086...9d10` (64-byte hashes) | `https://qrlwallet.com/api/qrl-rpc/testnet512`, failover to the dev proxy | `v3-private` | `v3-private` |
+| `testnet` (default) | `32382` (QRL v2.0 RC1 Testnet), `0x880e...b1e7` (64-byte hashes) | `https://qrlwallet.com/api/qrl-rpc/rc1`, failover to the dev proxy | `v3-private` | `v3-private` |
 | `mainnet` | not pinned yet | `https://qrlwallet.com/api/qrl-rpc/mainnet`, no failover | `v3-mainnet` | `v3-mainnet` |
 
 The main process, the wallet bridge and the bundled renderer
@@ -400,7 +400,7 @@ migration), because every earlier release ran on testnet.
 Launch day:
 
 1. Fill in both mainnet pins in `NETWORKS` (`src/main/config.ts`).
-2. Bump the frontend revision the renderer is built from: `c1d4923` today in
+2. Bump the frontend revision the renderer is built from: `b49df07` today in
    `.github/workflows/ci.yml` and `docs/FRONTEND_INTEGRATION.md`. Pick a
    frontend release with mainnet support; one that lists only testnet fails
    the renderer check above.
@@ -420,7 +420,7 @@ Launch day:
 
 `npm run build:renderer:frontend -- --print-env` prints the renderer build
 environment and exits without building. `test/rendererEnv.test.ts` holds the
-testnet environment to the values desktop 1.4.13 ships.
+testnet environment to the values desktop 1.4.14 ships.
 
 ## Directory map
 
@@ -481,10 +481,11 @@ For an isolated worktree, set `QRL_FRONTEND_DIR` to a disposable copy of the
 frontend source. The build installs its locked dependencies and builds it there,
 then stages the output into this desktop checkout.
 
-For Desktop 1.4.13, use frontend revision
-`c1d4923dbcca8948f67566dd537bdf478428ed94`, the merge commit of web wallet
-release v3.3.0 on frontend `main`. CI pins that same revision for this release.
-See the [1.4.13 release notes](CHANGELOG.md#1413---2026-12-08).
+For Desktop 1.4.14, use frontend revision
+`b49df0729c86b7f38bbb636d5cc4b62b02427f79`, the merge commit of frontend #493
+on `main`: the web wallet on the QRL v2.0 RC1 Testnet. CI pins that same
+revision for this release. See the
+[1.4.14 release notes](CHANGELOG.md#1414---2026-12-12).
 
 ### Dependency pins
 
