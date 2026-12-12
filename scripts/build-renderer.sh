@@ -116,9 +116,8 @@ export VITE_NODE_ENV="${VITE_NODE_ENV:-production}"
 # The RPC endpoint is the backend's JSON-RPC PROXY, not the bare host: the
 # provider URL is the proxy base plus the network table's rpcPath (see
 # VITE_V3_RPC_URL below), and the proxy lives at /api/qrl-rpc, so the live URL
-# is https://qrlwallet.com/api/qrl-rpc/testnet512. Pointing at the bare host
-# makes the frontend POST to /testnet512, which the edge answers 405
-# ("Connection failed").
+# is https://qrlwallet.com/api/qrl-rpc/rc1. Pointing at the bare host makes
+# the frontend POST to /rc1, which the edge answers 405 ("Connection failed").
 export VITE_RPC_URL_PRODUCTION="${VITE_RPC_URL_PRODUCTION:-https://qrlwallet.com/api/qrl-rpc}"
 # SERVER_URL is an API base; history and IPFS consumers append their own paths.
 export VITE_SERVER_URL_PRODUCTION="${VITE_SERVER_URL_PRODUCTION:-https://qrlwallet.com/api}"
@@ -138,8 +137,9 @@ export VITE_V3_GENESIS_HASH="${QRL_NET_TESTNET_GENESIS_HASH}"
 # names ending in .qrl. Leave it empty to build without name resolution.
 export VITE_V3_QNS_REGISTRY="${VITE_V3_QNS_REGISTRY-${QRL_NET_TESTNET_QNS_REGISTRY}}"
 # An exported registry must be the network table's, or empty for a build
-# without names: the registry address of the previous test network (chain
-# 3151909) is the token factory on chain 3151910.
+# without names: an address carried over from another network can name a
+# different contract (the registry address of chain 3151909 holds the token
+# factory on chain 3151910 and on the RC1 Testnet).
 if [[ -n "${VITE_V3_QNS_REGISTRY}" && "${VITE_V3_QNS_REGISTRY}" != "${QRL_NET_TESTNET_QNS_REGISTRY}" ]]; then
   echo "[build-renderer] ERROR: VITE_V3_QNS_REGISTRY differs from the testnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without names." >&2
   exit 1

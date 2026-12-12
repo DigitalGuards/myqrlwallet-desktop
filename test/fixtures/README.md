@@ -23,3 +23,11 @@ from `crypto.getRandomValues`; `test/signer.txVectors.test.ts` answers that
 draw with each vector's `rnd` bytes, so a web3 build that encodes and signs
 the same way reproduces every vector exactly. Keep the recorded values when a
 vector fails: the failure means the signed bytes changed.
+
+Desktop 1.4.14 moved to the QRL v2.0 RC1 Testnet (chain 32382) with the same
+`@theqrl/web3` 6.0.0 and node software, so the vectors stay as recorded for
+chain 3151910: the chain id is an input of `signTransaction`, and the vectors
+pin how the signer encodes and signs. On 12 Dec 2026 the RC1 node checked the
+first vector signed again for chain 32382 (refused for funds only) and refused
+the same transaction signed for chain 3151910 with "invalid chain id for
+signer".

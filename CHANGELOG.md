@@ -2,6 +2,29 @@
 
 All notable changes to the MyQRLWallet desktop app are documented here.
 
+## 1.4.14 - 2026-12-12
+
+### Changed
+
+- The app runs on the QRL Foundation's QRL v2.0 RC1 Testnet, chain 32382,
+  shown as "RC1 Testnet" in the wallet. Like the test network of 1.4.13
+  (chain 3151910) it has 64-byte (Keccak-512) block and transaction hashes and
+  the same node software. The app reaches it through
+  `https://qrlwallet.com/api/qrl-rpc/rc1`, with the dev proxy as failover, and
+  reads transaction history from the wallet API's RC1 route. Wallets open as
+  before: the profile and its data directory stay `v3-private`. RC1 started
+  empty, so balances start at zero; test Quanta come from the faucet at
+  shorscan.com/faucet. Names ending in `.qrl` resolve through the QNS registry
+  the web wallet uses, which RC1 carries at the same address. Earlier versions
+  stay on chain 3151910: update to use RC1.
+- The bundled web wallet is frontend `b49df07`, the web wallet on the RC1
+  Testnet.
+- Tests cover the move: the main process refuses a transaction built for
+  chain 3151909 or 3151910 before the trusted confirmation opens, and never
+  broadcasts to an endpoint still on chain 3151910. The RC1 node checked a
+  transaction the app's signer signed for chain 32382 and refused it for funds
+  only.
+
 ## 1.4.13 - 2026-12-08
 
 ### Changed
@@ -15,8 +38,9 @@ All notable changes to the MyQRLWallet desktop app are documented here.
   resolve through the QNS registry the web wallet uses on this network.
   Earlier versions use the previous test network, which is being retired:
   update to keep using the app.
-- The bundled web wallet is release v3.3.0 (frontend `c1d4923`), the web
-  wallet on the new network.
+- The bundled web wallet is frontend `c1d4923`, the web wallet on the new
+  network. Web wallet release v3.3.0 points at the later `7df43df`, which adds
+  the network name "Testnet v3".
 - `@theqrl/web3` 6.0.0, as in the web wallet: it signs the Keccak-512 digest of
   a transaction and returns its 64-byte hash, which the check on the signer's
   reply now accepts. The signing test vectors were recorded again under 6.0.0

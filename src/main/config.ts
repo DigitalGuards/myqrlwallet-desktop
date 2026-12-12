@@ -106,7 +106,7 @@ export interface NetworkTableEntry {
   /** Genesis block hash pin (lowercase hex); null until the network's identity is published. */
   readonly genesisHash: string | null;
   /** The network segment of the backend RPC proxy path, /api/qrl-rpc/<rpcPath>. */
-  readonly rpcPath: 'testnet512' | 'mainnet';
+  readonly rpcPath: 'rc1' | 'mainnet';
   /** Default primary JSON-RPC endpoint. QRL_RPC_URL replaces it at runtime. */
   readonly rpcUrl: string;
   /** Default failover endpoint, null for none. QRL_RPC_URL_SECONDARY replaces it at runtime. */
@@ -127,23 +127,25 @@ export interface NetworkTableEntry {
  * backend pins no mainnet identity yet. Launch day: fill in both pins here.
  */
 export const NETWORKS: Readonly<Record<NetworkProfileName, NetworkTableEntry>> = Object.freeze({
-  // The QRL 2.0 test network with 64-byte (Keccak-512) block and transaction
-  // hashes, live since 8 Dec 2026. The backend serves it at /testnet512 while
-  // the previous test network (chain 3151909) is still served at /testnet.
-  // The profile name and data directory stay v3-private, so wallets made on
-  // the previous network open unchanged.
+  // The QRL Foundation's QRL v2.0 RC1 Testnet (chain 32382), live since
+  // 12 Dec 2026, with 64-byte (Keccak-512) block and transaction hashes. The
+  // backend serves it at /rc1. It replaces the 512-bit test network of
+  // desktop 1.4.13 (chain 3151910, /testnet512) and, before that, chain
+  // 3151909 (/testnet). The profile name and data directory stay v3-private,
+  // so wallets made on the earlier test networks open unchanged.
   testnet: Object.freeze({
     networkProfile: 'v3-private',
     userDataDir: 'v3-private',
-    chainId: 3151910,
+    chainId: 32382,
     genesisHash:
-      '0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10',
-    rpcPath: 'testnet512',
-    rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/testnet512',
+      '0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7',
+    rpcPath: 'rc1',
+    rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/rc1',
     // The dev backend's RPC proxy: an independent deployment over the same
     // node pool.
-    rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/testnet512',
+    rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/rc1',
     // The QNS registry qrlwallet.com uses: Send resolves names ending in .qrl.
+    // RC1 carries it at the same address with the same code as chain 3151910.
     qnsRegistry:
       'Q71D5194EaaBF33e753b9F5ae7375C9c77F063Ed0CB2908De65D0ba00354da0bf40403Eb0247A536760625Ca6AB9bBB58B875A72c8DCdB67FEDA2266580D05405',
   }),

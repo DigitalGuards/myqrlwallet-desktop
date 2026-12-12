@@ -228,6 +228,37 @@ test('account reads only fail over to an endpoint matching the pinned genesis', 
   assert.ok(calls[0]?.url.includes('secondary'));
 });
 
+// The 512-bit test network desktop 1.4.13 ran on, which the backend still
+// serves at /testnet512. An endpoint left on it (an old QRL_RPC_URL override,
+// or a proxy route that was not moved) must never receive a raw transaction.
+const PREVIOUS_CHAIN_ID = '0x301826';
+const PREVIOUS_GENESIS =
+  '0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10';
+
+function previousNetwork(method: string, id: unknown): Response | undefined {
+  if (method === 'qrl_chainId') return rpcOk(PREVIOUS_CHAIN_ID, id);
+  if (method === 'qrl_getBlockByNumber') return rpcOk({ hash: PREVIOUS_GENESIS }, id);
+  return undefined;
+}
+
+test('broadcast refuses endpoints still on the previous test network without sending raw bytes', async () => {
+  assert.notEqual(BigInt(PREVIOUS_CHAIN_ID), BigInt(EXPECTED_CHAIN_ID));
+  assert.notEqual(PREVIOUS_GENESIS, EXPECTED_GENESIS_HASH);
+  responder = (_url, id) => rpcOk(HASH_NEVER, id);
+  identityOverride = (_url, method, id) => previousNetwork(method, id);
+  await assert.rejects(rpc.sendRawTransaction('0xdead'), rpc.RpcIdentityError);
+  assert.equal(calls.length, 0);
+});
+
+test('account reads skip a primary still on the previous test network', async () => {
+  responder = (_url, id) => rpcOk('0x42', id);
+  identityOverride = (url, method, id) =>
+    url.includes('primary') ? previousNetwork(method, id) : undefined;
+  assert.equal(await rpc.getBalance(`Q${'a'.repeat(128)}`), '66');
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]?.url.includes('secondary'));
+});
+
 test('the main broker returns only the pinned v3 chain ID', async () => {
   assert.equal(await rpc.getChainId(), EXPECTED_CHAIN_ID);
 });
