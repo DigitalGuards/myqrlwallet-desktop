@@ -162,3 +162,53 @@ test('IPC transaction handoff retains node identity, gas ceiling and build prove
   assert.equal(confirmations, 1);
   assert.equal(signatures, 1);
 });
+
+test('a transaction built for an earlier test network is refused before the confirmation', async (t) => {
+  // Desktop 1.4.14 moved from chain 3151910 (1.4.13) to the QRL v2.0 RC1
+  // Testnet; 3151909 came before that. A transaction a renderer still holds
+  // for either chain never reaches the trusted dialog or the signer.
+  t.mock.method(globalThis, 'fetch', (_input: unknown, init?: { body?: unknown }) => {
+    const body: unknown = JSON.parse(String(init?.body));
+    assert.ok(isRecord(body) && typeof body['method'] === 'string');
+    const result =
+      body['method'] === 'qrl_chainId'
+        ? `0x${EXPECTED_CHAIN_ID.toString(16)}`
+        : { hash: EXPECTED_GENESIS_HASH, gasLimit: '0x1c9c380' };
+    return Promise.resolve(Response.json({ jsonrpc: '2.0', id: body['id'], result }));
+  });
+  let confirmations = 0;
+  let signatures = 0;
+  const deps: Parameters<typeof signWithConfirmation>[1] = {
+    signer: {
+      status: () => Promise.resolve({ unlocked: true, address: SIGNER, unlockExpiresAt: null }),
+      sign: () => {
+        signatures++;
+        return Promise.reject(new Error('unreachable'));
+      },
+    },
+    confirm: () => {
+      confirmations++;
+      return Promise.resolve(true);
+    },
+  };
+  for (const chainId of [3151909, 3151910]) {
+    assert.notEqual(chainId, EXPECTED_CHAIN_ID);
+    const request = SignatureRequestSchema.parse({
+      kind: 'transaction',
+      tx: {
+        from: SIGNER,
+        to: SIGNER,
+        value: '0',
+        nonce: 0,
+        gas: '21000',
+        maxFeePerGas: '1',
+        maxPriorityFeePerGas: '1',
+        chainId,
+        type: '0x2',
+      },
+    });
+    await assert.rejects(signWithConfirmation(request, deps), /chain id does not match/);
+  }
+  assert.equal(confirmations, 0);
+  assert.equal(signatures, 0);
+});

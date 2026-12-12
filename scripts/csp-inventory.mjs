@@ -31,7 +31,7 @@ const ipfsUrl = 'ipfs://bafybeicspfixture/art.svg';
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#38bdf8"/></svg>';
 const genesis =
-  '0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10';
+  '0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7';
 const report = {
   tight,
   screens: [],
@@ -69,7 +69,7 @@ function rpc(payload) {
   let result;
   switch (method) {
     case 'qrl_chainId':
-      result = '0x301826';
+      result = '0x7e7e';
       break;
     case 'qrl_getBlockByNumber':
       result = { hash: genesis, number: '0x0', baseFeePerGas: '0x1' };
@@ -78,7 +78,7 @@ function rpc(payload) {
       result = true;
       break;
     case 'net_version':
-      result = '3151910';
+      result = '32382';
       break;
     case 'qrl_getBalance':
       result = '0xde0b6b3a7640000';
