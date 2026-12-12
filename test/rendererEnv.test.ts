@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 const SCRIPT = resolve('scripts/build-renderer.sh');
-const GENESIS = '0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10';
+const GENESIS = '0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7';
 const QNS =
   'Q71D5194EaaBF33e753b9F5ae7375C9c77F063Ed0CB2908De65D0ba00354da0bf40403Eb0247A536760625Ca6AB9bBB58B875A72c8DCdB67FEDA2266580D05405';
 
@@ -32,11 +32,11 @@ const TESTNET_PRODUCTION = [
   'VITE_RPC_URL_PRODUCTION=https://qrlwallet.com/api/qrl-rpc',
   'VITE_SERVER_URL_DEVELOPMENT=https://dev.qrlwallet.com/api',
   'VITE_SERVER_URL_PRODUCTION=https://qrlwallet.com/api',
-  'VITE_V3_CHAIN_ID=0x301826',
+  'VITE_V3_CHAIN_ID=0x7e7e',
   'VITE_V3_EXPLORER_URL=https://shorscan.com',
   `VITE_V3_GENESIS_HASH=${GENESIS}`,
   `VITE_V3_QNS_REGISTRY=${QNS}`,
-  'VITE_V3_RPC_URL=https://qrlwallet.com/api/qrl-rpc/testnet512',
+  'VITE_V3_RPC_URL=https://qrlwallet.com/api/qrl-rpc/rc1',
   'VITE_V3_SERVER_URL=https://qrlwallet.com/api',
   'VITE_WALLET_PROFILE=v3-private',
   csp('qrlwallet.com'),
@@ -46,7 +46,7 @@ const TESTNET_PRODUCTION = [
 const TESTNET_DEVELOPMENT = TESTNET_PRODUCTION.map((line) => {
   if (line === 'VITE_NODE_ENV=production') return 'VITE_NODE_ENV=development';
   if (line.startsWith('VITE_V3_RPC_URL='))
-    return 'VITE_V3_RPC_URL=https://dev.qrlwallet.com/api/qrl-rpc/testnet512';
+    return 'VITE_V3_RPC_URL=https://dev.qrlwallet.com/api/qrl-rpc/rc1';
   if (line.startsWith('VITE_V3_SERVER_URL='))
     return 'VITE_V3_SERVER_URL=https://dev.qrlwallet.com/api';
   if (line.startsWith('DESKTOP_CSP=')) return csp('dev.qrlwallet.com');
@@ -101,7 +101,8 @@ test('an explicitly empty QNS registry still builds without name resolution', ()
 });
 
 test('an exported QNS registry other than the table row refuses to build', () => {
-  // The registry of the previous test network is the token factory on 3151910.
+  // The registry address of chain 3151909 holds the token factory on chain
+  // 3151910 and on the RC1 Testnet.
   const old =
     'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424';
   const result = printEnv(SCRIPT, { VITE_V3_QNS_REGISTRY: old });
