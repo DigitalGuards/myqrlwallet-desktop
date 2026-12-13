@@ -312,9 +312,12 @@ Autolock state reaches the wallet UI through `onLockStateChanged`.
 
 ## Build the bundled renderer
 
-Desktop 1.4.14 uses frontend revision
-`b49df0729c86b7f38bbb636d5cc4b62b02427f79`, the merge commit of frontend #493
-on `main`: the web wallet on the QRL Foundation's QRL v2.0 RC1 Testnet, chain
+The desktop `dev` branch uses frontend revision
+`8e0f3e254001b7e0afa2891761567dcc451eec6e`, the merge commit of frontend #501
+on `main`. It adds the split recessed address action bar on Home and opens the
+Receive popup with the full grouped address visible immediately, building on
+`b49df0729c86b7f38bbb636d5cc4b62b02427f79` (frontend #493, shipped in Desktop
+1.4.14): the web wallet on the QRL Foundation's QRL v2.0 RC1 Testnet, chain
 32382. Built for that chain it names the network "RC1 Testnet" and reads
 transaction history from the wallet API's `rc1` route. It contains `7df43df`,
 which names the 512-bit test network "Testnet v3", and builds on `c1d4923`,
