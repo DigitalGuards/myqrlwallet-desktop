@@ -17,8 +17,10 @@ All notable changes to the MyQRLWallet desktop app are documented here.
   shorscan.com/faucet. Names ending in `.qrl` resolve through the QNS registry
   the web wallet uses, which RC1 carries at the same address. Earlier versions
   stay on chain 3151910: update to use RC1.
-- The bundled web wallet is frontend `b49df07`, the web wallet on the RC1
-  Testnet.
+- The bundled web wallet is frontend `8e0f3e2`, the web wallet on the RC1
+  Testnet with the address under the balance as two buttons, copy and show
+  full. The first build of 1.4.14 (12 Dec) carried frontend `b49df07`; it was
+  re-cut in place on 13 Dec, same version and release page.
 - Tests cover the move: the main process refuses a transaction built for
   chain 3151909 or 3151910 before the trusted confirmation opens, and never
   broadcasts to an endpoint still on chain 3151910. The RC1 node checked a
