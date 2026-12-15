@@ -47,14 +47,15 @@
     "brace-expansion@2": "2.1.7",
     "brace-expansion@5": "5.0.12",
     "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
-    "ws@>=8.0.0 <=8.23.1": "8.23.1"
+    "ws@>=8.0.0 <=8.23.1": "8.23.1",
+    "@theqrl/mldsa87": "$@theqrl/mldsa87"
   },
   "dependencies": {
     "@noble/hashes": "^2.2.0",
     "@node-rs/argon2": "^2.0.2",
-    "@theqrl/mldsa87": "^2.2.0",
-    "@theqrl/wallet.js": "^6.3.0",
-    "@theqrl/web3": "6.0.0",
+    "@theqrl/mldsa87": "^2.2.1",
+    "@theqrl/wallet.js": "^6.4.0",
+    "@theqrl/web3": "6.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
