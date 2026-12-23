@@ -10,7 +10,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyFeeLevel, marketFees } from '../src/main/rpc';
+import {
+  ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS,
+  MAX_TIP_LEVEL_MULTIPLIER,
+  applyFeeLevel,
+  capSuggestedTip,
+  feeQuoteViolation,
+  marketFees,
+} from '../src/main/rpc';
 
 const GWEI = 1_000_000_000n;
 
@@ -69,6 +76,49 @@ test('marketFees scales the suggested tip per level and adds 2x base-fee headroo
     maxPriorityFeePerGas: 4n * GWEI,
     maxFeePerGas: 10n * GWEI,
   });
+});
+
+test('marketFees lowers a suggestion far above the network, level by level', () => {
+  // 22 Dec 2026: one sender's 100 gwei tips on a 7 wei base fee.
+  const expected = { low: 25n * GWEI, medium: 37_500_000_000n, high: 50n * GWEI };
+  for (const level of ['low', 'medium', 'high'] as const) {
+    assert.deepEqual(marketFees(100n * GWEI, 7n, level), {
+      maxPriorityFeePerGas: expected[level],
+      maxFeePerGas: 14n + expected[level],
+    });
+  }
+});
+
+test('capSuggestedTip only lowers, and no level of a capped tip is out of policy', () => {
+  for (const tip of [0n, 1n, GWEI, 25n * GWEI, 26n * GWEI, 1_001n * GWEI, 10n ** 30n]) {
+    for (const baseFeePerGas of [0n, 7n, GWEI, 3n * GWEI, 51n * GWEI, 4_000n * GWEI]) {
+      assert.ok(capSuggestedTip(tip, baseFeePerGas) <= tip);
+      for (const level of ['low', 'medium', 'high'] as const) {
+        const quote = { ...marketFees(tip, baseFeePerGas, level), baseFeePerGas };
+        assert.equal(feeQuoteViolation(quote), null, `tip ${tip}, base ${baseFeePerGas}, ${level}`);
+      }
+    }
+  }
+  assert.equal(capSuggestedTip(25n * GWEI, 7n), 25n * GWEI, 'at the cap: unchanged');
+  assert.equal(capSuggestedTip(90n * GWEI, 10n * GWEI), 90n * GWEI, 'busy chain: unchanged');
+  assert.equal(capSuggestedTip(150n * GWEI, 10n * GWEI), 100n * GWEI, 'half of 20 x base fee');
+  assert.equal(
+    capSuggestedTip(9_000n * GWEI, 400n * GWEI),
+    ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS / MAX_TIP_LEVEL_MULTIPLIER,
+    'half of the absolute ceiling',
+  );
+});
+
+test('the highest level pays the multiplier the cap is built on', () => {
+  assert.equal(marketFees(GWEI, 7n, 'high').maxPriorityFeePerGas, MAX_TIP_LEVEL_MULTIPLIER * GWEI);
+});
+
+test('applyFeeLevel caps the tip of a very high gas price and keeps its total', () => {
+  for (const level of ['low', 'medium', 'high'] as const) {
+    const quote = applyFeeLevel(900n * GWEI, level);
+    assert.equal(quote.maxPriorityFeePerGas, 25n * GWEI);
+    assert.ok(quote.maxFeePerGas >= 900n * GWEI);
+  }
 });
 
 test('marketFees matches the web wallet on the live devnet quote', () => {

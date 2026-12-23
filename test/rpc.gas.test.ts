@@ -424,9 +424,19 @@ test('a tip or base fee that is not an RPC quantity falls back to the gasPrice t
   }
 });
 
-test('fee policy stops predatory tips without falling back to gasPrice', async () => {
-  // 500 gwei tip on a 7 wei base fee exceeds the 50 gwei floor allowance.
+test('a predatory tip suggestion is lowered to the cap', async () => {
+  // 500 gwei on a 7 wei base fee: capped at 25 gwei, then 1.5x for medium.
   tipResponse = { result: `0x${(500_000_000_000n).toString(16)}` };
+  latestBaseFee = '0x7';
+  const tx = await rpc.buildTransaction(REQ);
+  assert.equal(tx.maxPriorityFeePerGas, '37500000000');
+  assert.equal(tx.maxFeePerGas, '37500000014');
+  assert.ok(!methodsCalled().includes('qrl_gasPrice'));
+});
+
+test('fee policy stops a predatory base fee without falling back to gasPrice', async () => {
+  // 2 x 6,000 gwei is above the absolute 10,000 gwei fee ceiling.
+  latestBaseFee = `0x${(6_000_000_000_000n).toString(16)}`;
   await assert.rejects(rpc.buildTransaction(REQ), (err: unknown) => {
     assert.ok(err instanceof rpc.FeeQuoteOutOfPolicyError);
     // The web wallet's sentence, so the renderer shows the same text.
