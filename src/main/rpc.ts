@@ -42,6 +42,32 @@ export const MAX_FEE_OVER_BASE_FEE = 10n;
 export const ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS = 1_000n * GPLANCK;
 export const ABSOLUTE_MAX_FEE_PER_GAS = 10_000n * GPLANCK;
 
+/** The most a tip may be at this base fee. */
+function tipAllowanceAt(baseFeePerGas: bigint): bigint {
+  const relative = baseFeePerGas * MAX_TIP_OVER_BASE_FEE;
+  return relative > MIN_TIP_ALLOWANCE ? relative : MIN_TIP_ALLOWANCE;
+}
+
+/** The highest fee level pays this many times the suggested tip. */
+export const MAX_TIP_LEVEL_MULTIPLIER = 2n;
+
+/**
+ * Lower a tip suggestion that no fee level could pay within policy, the web
+ * wallet's rule (feePolicy.ts in the frontend). The node suggests what recent
+ * transactions paid, so on a quiet chain one sender with a large fixed tip sets
+ * it for everybody. Capped before the level multiplier, at half the allowance,
+ * so the levels keep different prices. It only ever lowers, and
+ * `feeQuoteViolation` still runs on the finished quote. Without a known base
+ * fee, pass zero: that gives the floor.
+ */
+export function capSuggestedTip(suggestedTip: bigint, baseFeePerGas: bigint): bigint {
+  const allowance = tipAllowanceAt(baseFeePerGas);
+  const highest =
+    allowance < ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS ? allowance : ABSOLUTE_MAX_PRIORITY_FEE_PER_GAS;
+  const cap = highest / MAX_TIP_LEVEL_MULTIPLIER;
+  return suggestedTip > cap ? cap : suggestedTip;
+}
+
 export interface FeeQuoteLimits {
   readonly maxFeePerGas: bigint;
   readonly maxPriorityFeePerGas: bigint;
@@ -63,8 +89,7 @@ export function feeQuoteViolation(quote: FeeQuoteLimits): string | null {
   }
   const baseFee = quote.baseFeePerGas;
   if (baseFee === undefined) return null;
-  const relativeTip = baseFee * MAX_TIP_OVER_BASE_FEE;
-  const tipAllowance = relativeTip > MIN_TIP_ALLOWANCE ? relativeTip : MIN_TIP_ALLOWANCE;
+  const tipAllowance = tipAllowanceAt(baseFee);
   if (quote.maxPriorityFeePerGas > tipAllowance) {
     return `the tip ${quote.maxPriorityFeePerGas.toString(10)} exceeds ${tipAllowance.toString(10)} at base fee ${baseFee.toString(10)}`;
   }
@@ -303,12 +328,13 @@ const TIP_MULTIPLIERS: Record<FeeLevel, bigint> = { low: 100n, medium: 150n, hig
 
 /**
  * Fee-market pricing, the web wallet's `quoteFees` policy: the tip scales the
- * node's suggestion (`qrl_maxPriorityFeePerGas`), and maxFee = 2 * baseFee +
+ * node's capped suggestion (`qrl_maxPriorityFeePerGas`), and maxFee = 2 * baseFee +
  * tip leaves headroom for several base-fee rises before the transaction
  * could stall. Only base fee + tip is charged; the node refunds the rest.
  */
 export function marketFees(suggestedTip: bigint, baseFeePerGas: bigint, level: FeeLevel): FeeQuote {
-  const maxPriorityFeePerGas = (suggestedTip * TIP_MULTIPLIERS[level]) / 100n;
+  const maxPriorityFeePerGas =
+    (capSuggestedTip(suggestedTip, baseFeePerGas) * TIP_MULTIPLIERS[level]) / 100n;
   return { maxFeePerGas: 2n * baseFeePerGas + maxPriorityFeePerGas, maxPriorityFeePerGas };
 }
 
@@ -323,8 +349,9 @@ export function applyFeeLevel(
 ): { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } {
   const mult: Record<FeeLevel, bigint> = { low: 100n, medium: 120n, high: 150n };
   const maxFeePerGas = (base * mult[level]) / 100n;
-  // Prefer 10% of base with a 1 gwei floor, subject to the total fee cap.
-  const tip = base / 10n;
+  // Prefer 10% of base with a 1 gwei floor, subject to the total fee cap. No
+  // base fee is known here, so the tip is capped as if it were zero.
+  const tip = capSuggestedTip(base / 10n, 0n);
   const preferredTip = tip > 1_000_000_000n ? tip : 1_000_000_000n;
   const maxPriorityFeePerGas = preferredTip > maxFeePerGas ? maxFeePerGas : preferredTip;
   return { maxFeePerGas, maxPriorityFeePerGas };
