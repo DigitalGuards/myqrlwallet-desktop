@@ -178,6 +178,15 @@ if [[ "${QRL_NET_NETWORK_PROFILE}" == "mainnet" ]]; then
   export VITE_MAINNET_QNS_REGISTRY="${VITE_MAINNET_QNS_REGISTRY-${QRL_NET_MAINNET_QNS_REGISTRY}}"
   # The mainnet proof contract from the network table (empty: no Proof page).
   export VITE_MAINNET_PROOF_ADDRESS="${VITE_MAINNET_PROOF_ADDRESS-${QRL_NET_MAINNET_PROOF_ADDRESS}}"
+  # Both under the testnet's rule: the network table's address, or empty.
+  if [[ -n "${VITE_MAINNET_QNS_REGISTRY}" && "${VITE_MAINNET_QNS_REGISTRY}" != "${QRL_NET_MAINNET_QNS_REGISTRY}" ]]; then
+    echo "[build-renderer] ERROR: VITE_MAINNET_QNS_REGISTRY differs from the mainnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without names." >&2
+    exit 1
+  fi
+  if [[ -n "${VITE_MAINNET_PROOF_ADDRESS}" && "${VITE_MAINNET_PROOF_ADDRESS}" != "${QRL_NET_MAINNET_PROOF_ADDRESS}" ]]; then
+    echo "[build-renderer] ERROR: VITE_MAINNET_PROOF_ADDRESS differs from the mainnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without the Proof page." >&2
+    exit 1
+  fi
 fi
 
 # The reused frontend ships a <meta http-equiv="Content-Security-Policy"> tuned

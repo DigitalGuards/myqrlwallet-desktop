@@ -222,6 +222,22 @@ test('a pinned mainnet build lists only mainnet and keeps the testnet block', (t
   assert.ok(staging.lines.includes('VITE_MAINNET_SERVER_URL=https://dev.qrlwallet.com/api'));
 });
 
+test('a mainnet build takes no contract that its table row does not name', (t) => {
+  const script = pinnedMainnetFixture(t);
+  for (const [name, address] of [
+    ['VITE_MAINNET_QNS_REGISTRY', QNS],
+    ['VITE_MAINNET_PROOF_ADDRESS', PROOF],
+  ] as const) {
+    const other = printEnv(script, { QRL_NETWORK_PROFILE: 'mainnet', [name]: address });
+    assert.equal(other.status, 1, name);
+    assert.match(other.stderr, new RegExp(`${name} differs from the mainnet row`));
+    assert.deepEqual(other.lines, []);
+    const without = printEnv(script, { QRL_NETWORK_PROFILE: 'mainnet', [name]: '' });
+    assert.equal(without.status, 0, without.stderr);
+    assert.ok(without.lines.includes(`${name}=`));
+  }
+});
+
 test('a mainnet explorer URL leaves the desktop CSP unchanged', (t) => {
   const script = pinnedMainnetFixture(t);
   const result = printEnv(script, {
