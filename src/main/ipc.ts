@@ -33,7 +33,7 @@ import {
   deleteSeed,
   getActiveAddress,
   hasAnySeed,
-  listSeeds,
+  readSeedListing,
   readActiveSeed,
   readSeedByAddress,
   setActiveAddress,
@@ -177,8 +177,8 @@ export function registerIpcHandlers(deps: Deps): void {
   }
 
   async function walletList(): Promise<WalletListResult> {
-    const [seeds, active, biometricEnabled] = await Promise.all([
-      listSeeds(),
+    const [{ seeds, complete }, active, biometricEnabled] = await Promise.all([
+      readSeedListing(),
       getActiveAddress(),
       getBiometricUnlockEnabled(),
     ]);
@@ -193,7 +193,7 @@ export function registerIpcHandlers(deps: Deps): void {
         keychainBacked: biometricEnabled && (await keyVault.has(s.address)),
       })),
     );
-    return { wallets, active };
+    return { wallets, active, complete };
   }
 
   async function buildStatus(): Promise<WalletStatus> {
