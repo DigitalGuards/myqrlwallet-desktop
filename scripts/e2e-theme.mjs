@@ -111,6 +111,21 @@ async function unlockWith(app) {
   return unlock;
 }
 
+// The click closes the panel, often before Playwright has heard back about the
+// click itself. A click that fails while the panel stays open is still an error.
+async function backToWallet(settings) {
+  const closed = settings.waitForEvent('close', { timeout: 30000 });
+  await Promise.all([
+    closed,
+    settings
+      .getByText('Back to wallet')
+      .click()
+      .catch((error) => {
+        if (!settings.isClosed()) throw error;
+      }),
+  ]);
+}
+
 async function submitUnlock(unlock) {
   await unlock.locator('input[type="password"]').fill(fixture.password);
   const closed = unlock.waitForEvent('close', { timeout: 45000 });
@@ -202,7 +217,7 @@ try {
   assert.deepEqual(await look(settings), { attr: 'light', bg: LIGHT_BG });
   await settings.screenshot({ path: path.join(evidence, 'settings-light.png') });
   result.screenshots.push('settings-light.png');
-  await settings.getByText('Back to wallet').click();
+  await backToWallet(settings);
   await delay(500);
   await wallet.evaluate(() => globalThis.qrlWallet.lock());
   unlock = await unlockWith(app);
@@ -246,7 +261,7 @@ try {
     theme: 'system',
     resolved: 'light',
   });
-  await settings.getByText('Back to wallet').click();
+  await backToWallet(settings);
   await delay(500);
   result.checks.push('system follows an emulated OS flip live (wallet event, open settings panel)');
 
