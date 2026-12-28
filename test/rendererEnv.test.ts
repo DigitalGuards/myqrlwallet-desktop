@@ -4,8 +4,8 @@
  * equal what the script produced before network profiles existed (desktop
  * 1.4.8), so a testnet build bundles a byte-identical renderer configuration.
  * One value moved since: the explorer host is shorscan.com from desktop 1.4.11
- * on (zondscan.com before), in the explorer URLs and in connect-src. One was
- * added: the contract of the Proof page.
+ * on (zondscan.com before), in the explorer URLs and in connect-src. Two were
+ * added: the contract of the Proof page and the token factory.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,6 +21,8 @@ const QNS =
   'Q71D5194EaaBF33e753b9F5ae7375C9c77F063Ed0CB2908De65D0ba00354da0bf40403Eb0247A536760625Ca6AB9bBB58B875A72c8DCdB67FEDA2266580D05405';
 const PROOF =
   'QBb0AEd05D273Bb217b555d43F7D1884559ADf47db3919e5DFc0Eb39E1ee27Bf892bd104500Fd1DD829cc7464A1C7f3fACF24218343B8F3b7dBFB051bB73C856A';
+const FACTORY =
+  'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424';
 
 const csp = (backend: string): string =>
   `DESKTOP_CSP=default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://${backend} wss://${backend} https://qrlwallet.com wss://qrlwallet.com https://shorscan.com; img-src 'self' data: https://${backend}; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'`;
@@ -37,6 +39,7 @@ const TESTNET_PRODUCTION = [
   'VITE_SERVER_URL_PRODUCTION=https://qrlwallet.com/api',
   'VITE_V3_CHAIN_ID=0x7e7e',
   'VITE_V3_EXPLORER_URL=https://shorscan.com',
+  `VITE_V3_FACTORY_ADDRESS=${FACTORY}`,
   `VITE_V3_GENESIS_HASH=${GENESIS}`,
   `VITE_V3_PROOF_ADDRESS=${PROOF}`,
   `VITE_V3_QNS_REGISTRY=${QNS}`,
@@ -115,21 +118,25 @@ test('an exported QNS registry other than the table row refuses to build', () =>
   assert.deepEqual(result.lines, []);
 });
 
-test('the proof contract is the table row or empty, and nothing else', () => {
-  const without = printEnv(SCRIPT, { VITE_V3_PROOF_ADDRESS: '' });
-  assert.equal(without.status, 0, without.stderr);
-  assert.deepEqual(
-    without.lines,
-    TESTNET_PRODUCTION.map((line) =>
-      line.startsWith('VITE_V3_PROOF_ADDRESS=') ? 'VITE_V3_PROOF_ADDRESS=' : line,
-    ),
-  );
+for (const [name, address] of [
+  ['VITE_V3_PROOF_ADDRESS', PROOF],
+  ['VITE_V3_FACTORY_ADDRESS', FACTORY],
+] as const) {
+  test(`${name} is the table row or empty, and nothing else`, () => {
+    assert.ok(TESTNET_PRODUCTION.includes(`${name}=${address}`));
+    const without = printEnv(SCRIPT, { [name]: '' });
+    assert.equal(without.status, 0, without.stderr);
+    assert.deepEqual(
+      without.lines,
+      TESTNET_PRODUCTION.map((line) => (line.startsWith(`${name}=`) ? `${name}=` : line)),
+    );
 
-  const other = printEnv(SCRIPT, { VITE_V3_PROOF_ADDRESS: QNS });
-  assert.equal(other.status, 1);
-  assert.match(other.stderr, /VITE_V3_PROOF_ADDRESS differs from the testnet row/);
-  assert.deepEqual(other.lines, []);
-});
+    const other = printEnv(SCRIPT, { [name]: QNS });
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, new RegExp(`${name} differs from the testnet row`));
+    assert.deepEqual(other.lines, []);
+  });
+}
 
 test('a mainnet build without pinned identity refuses to build', () => {
   const result = printEnv(SCRIPT, { QRL_NETWORK_PROFILE: 'mainnet' });
@@ -194,6 +201,7 @@ test('a pinned mainnet build lists only mainnet and keeps the testnet block', (t
       ...TESTNET_PRODUCTION.filter((line) => !line.startsWith('DESKTOP_CSP=')),
       'VITE_MAINNET_CHAIN_ID=0x7',
       'VITE_MAINNET_EXPLORER_URL=',
+      'VITE_MAINNET_FACTORY_ADDRESS=',
       `VITE_MAINNET_GENESIS_HASH=0x${'ab'.repeat(64)}`,
       'VITE_MAINNET_PROOF_ADDRESS=',
       'VITE_MAINNET_QNS_REGISTRY=',
@@ -227,6 +235,7 @@ test('a mainnet build takes no contract that its table row does not name', (t) =
   for (const [name, address] of [
     ['VITE_MAINNET_QNS_REGISTRY', QNS],
     ['VITE_MAINNET_PROOF_ADDRESS', PROOF],
+    ['VITE_MAINNET_FACTORY_ADDRESS', FACTORY],
   ] as const) {
     const other = printEnv(script, { QRL_NETWORK_PROFILE: 'mainnet', [name]: address });
     assert.equal(other.status, 1, name);
