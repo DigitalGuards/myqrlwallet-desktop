@@ -19,6 +19,7 @@ test('allows trusted ecosystem hosts over https (exact + subdomain)', () => {
   assert.equal(isAllowedExternalUrl('https://qrlwallet.com/'), true);
   assert.equal(isAllowedExternalUrl('https://dev.qrlwallet.com/'), true); // subdomain
   assert.equal(isAllowedExternalUrl('https://github.com/DigitalGuards/'), true);
+  assert.equal(isAllowedExternalUrl(`https://myqrlproof.com/s/${'1a'.repeat(64)}`), true);
   assert.equal(isAllowedExternalUrl('https://theqrl.org/'), true);
   assert.equal(isAllowedExternalUrl('https://t.me/someqrlchannel'), true);
 });
@@ -35,6 +36,7 @@ test('rejects lookalike and embedded-allowlist hosts', () => {
   assert.equal(isAllowedExternalUrl('https://shorscan.com.evil.test/'), false);
   assert.equal(isAllowedExternalUrl('https://notgithub.com/'), false);
   assert.equal(isAllowedExternalUrl('https://qrlwallet.com.attacker.io/'), false);
+  assert.equal(isAllowedExternalUrl('https://my-myqrlproof.com/'), false);
   assert.equal(isAllowedExternalUrl('https://evil.test/?ref=shorscan.com'), false);
 });
 

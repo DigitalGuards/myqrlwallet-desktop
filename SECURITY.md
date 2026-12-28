@@ -264,8 +264,8 @@ answers it from memory behind the same sender gate.
   external link is opened in the user's REAL browser via `shell.openExternal`. The
   allowlist (`EXTERNAL_ALLOWLIST` in `src/main/externalLinks.ts`; https-only,
   exact host or subdomain on a dot boundary) is: qrlwallet.com, shorscan.com,
-  theqrl.org, github.com, t.me. Arbitrary token / NFT / dApp-supplied URLs are NOT
-  allowlisted and are dropped. Unit
+  myqrlproof.com, theqrl.org, github.com, t.me. Arbitrary token / NFT /
+  dApp-supplied URLs are NOT allowlisted and are dropped. Unit
   tested in `test/externalLinks.test.ts`.
 - `will-attach-webview`: deny outright, and strip `preload` / force
   `nodeIntegration: false` + `contextIsolation: true` defensively. There is no
