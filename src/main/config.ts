@@ -115,6 +115,8 @@ export interface NetworkTableEntry {
   readonly qnsRegistry: string;
   /** Contract the renderer's Proof page seals files with; empty builds it without the page. */
   readonly proofContract: string;
+  /** Contract the renderer's Create a token page calls; empty builds it without token creation. */
+  readonly tokenFactory: string;
 }
 
 /**
@@ -153,6 +155,9 @@ export const NETWORKS: Readonly<Record<NetworkProfileName, NetworkTableEntry>> =
     // The MyQRLProof contract, the one myqrlproof.com reads.
     proofContract:
       'QBb0AEd05D273Bb217b555d43F7D1884559ADf47db3919e5DFc0Eb39E1ee27Bf892bd104500Fd1DD829cc7464A1C7f3fACF24218343B8F3b7dBFB051bB73C856A',
+    // The QRC20 token factory qrlwallet.com uses for Create a token.
+    tokenFactory:
+      'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424',
   }),
   mainnet: Object.freeze({
     networkProfile: 'v3-mainnet',
@@ -164,6 +169,7 @@ export const NETWORKS: Readonly<Record<NetworkProfileName, NetworkTableEntry>> =
     rpcUrlSecondary: null,
     qnsRegistry: '',
     proofContract: '',
+    tokenFactory: '',
   }),
 });
 
@@ -226,6 +232,9 @@ export function resolveNetwork(
   }
   if (!OPTIONAL_CONTRACT_RE.test(entry.proofContract)) {
     throw new NetworkProfileError(`The ${profile} proof contract must be empty or a QRL address.`);
+  }
+  if (!OPTIONAL_CONTRACT_RE.test(entry.tokenFactory)) {
+    throw new NetworkProfileError(`The ${profile} token factory must be empty or a QRL address.`);
   }
   if (!entry.rpcUrl.endsWith(`/${entry.rpcPath}`)) {
     throw new NetworkProfileError(`The ${profile} RPC endpoint must end with /${entry.rpcPath}.`);
@@ -312,6 +321,7 @@ export function rendererNetworkValues(
     ['TESTNET_RPC_PATH', testnet.rpcPath],
     ['TESTNET_QNS_REGISTRY', testnet.qnsRegistry],
     ['TESTNET_PROOF_ADDRESS', testnet.proofContract],
+    ['TESTNET_FACTORY_ADDRESS', testnet.tokenFactory],
   ];
   if (network.profile === 'mainnet') {
     values.push(
@@ -320,6 +330,7 @@ export function rendererNetworkValues(
       ['MAINNET_RPC_PATH', network.rpcPath],
       ['MAINNET_QNS_REGISTRY', network.qnsRegistry],
       ['MAINNET_PROOF_ADDRESS', network.proofContract],
+      ['MAINNET_FACTORY_ADDRESS', network.tokenFactory],
     );
   }
   return values;
