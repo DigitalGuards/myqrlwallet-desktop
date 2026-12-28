@@ -20,6 +20,7 @@
 export const EXTERNAL_ALLOWLIST = [
   'qrlwallet.com', // first-party site (incl. dev.qrlwallet.com staging)
   'shorscan.com', // block explorer: transaction / address links
+  'myqrlproof.com', // first-party site: the printable certificate of a sealed file
   'theqrl.org', // QRL project
   'github.com', // DigitalGuards repository / issue links
   't.me', // community / support telegram

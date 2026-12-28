@@ -178,7 +178,10 @@ one unlocked signer session. The bridge surface for the frontend:
   envelope. Importing/creating no longer requires removing the previous wallet:
   a new account is ADDED and becomes active. A duplicate address is rejected
   with "this account is already on this device".
-- `listWallets(): { wallets: [{ address, keychainBacked }], active }`.
+- `listWallets(): { wallets: [{ address, keychainBacked }], active, complete }`.
+  `complete` is false while a damaged wallet file or a missing folder may hide a
+  wallet. Such a wallet comes back with its file, so a renderer erases nothing
+  for good because of an incomplete list.
 - `setActiveWallet({ address })`: switches the active account. When the session
   belongs to a different account it is dropped and the NATIVE unlock window is
   raised (with an account picker when more than one wallet exists); each wallet

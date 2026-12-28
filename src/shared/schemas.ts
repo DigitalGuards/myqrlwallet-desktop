@@ -329,6 +329,12 @@ export interface WalletListResult {
   wallets: WalletInfo[];
   /** The active wallet's address, or null when no wallet exists. */
   active: string | null;
+  /**
+   * True when `wallets` is every wallet on this device. False while a damaged
+   * file or a missing folder may hide one: that wallet comes back with its
+   * file, so nothing may be erased for good because it is not in the list.
+   */
+  complete: boolean;
 }
 
 export interface BalanceResult {

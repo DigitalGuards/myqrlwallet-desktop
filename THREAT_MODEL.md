@@ -218,7 +218,8 @@ design).
   The pinned renderer has no executable public IPFS fallback or explorer-host
   image dependency. Artwork from other hosts uses the existing placeholder,
   including in the Add NFT picker. `worker-src 'self'` permits the
-  bundled crypto worker and blocks generated blob workers. Other directives
+  bundled workers (wallet crypto, and the file fingerprint of the Proof page)
+  and blocks generated blob workers. Other directives
   retain their values. Allowed backend/RPC/explorer/relay URLs can still carry
   secrets in requests, including CSS image requests to allowed destinations.
   Automatic DNS prefetch is disabled by header/meta; explicit DNS/preconnect
