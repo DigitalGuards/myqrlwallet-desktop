@@ -20,7 +20,7 @@ renderer-hardening checklist as-built is in [`SECURITY.md`](SECURITY.md).
 
 ## At a glance
 
-- **Stack:** Electron 44 (locked to 44.12.1; bundled Node 24.23.0 + Chromium 152.0.7977.169) + electron-vite 5 + electron-builder 26 (GA), TypeScript (strict). The renderer is the real `myqrlwallet-frontend` (React 19), built unchanged. See the [Electron 44 upgrade review](docs/ELECTRON_44_UPGRADE.md) and [1.4.3 security notes](CHANGELOG.md#143---2026-10-22).
+- **Stack:** Electron 44 (locked to 44.13.3; bundled Node 24.24.0 + Chromium 152.0.7977.169) + electron-vite 5 + electron-builder 26 (GA), TypeScript (strict). The renderer is the real `myqrlwallet-frontend` (React 19), built unchanged. See the [Electron 44 upgrade review](docs/ELECTRON_44_UPGRADE.md) and [1.4.3 security notes](CHANGELOG.md#143---2026-10-22).
 - **Renderer reuse:** the web wallet is the desktop UI, with no fork. It is built with `VITE_DESKTOP=1` and loaded at `app://wallet/index.html`; the few desktop adaptations are runtime-gated and web-safe (see "Renderer reuse" below). A frontend update is just a rebuild.
 - **Key isolation:** the signer generates accounts, encrypts the desktop wallet envelopes, and decrypts keys for unlock and signing. Setup and import expose recovery material to the renderer and main as described above. The desktop bridge routes signing to the signer; in-page PIN storage and signing entry points throw as defense-in-depth. Encrypted-wallet-file decryption remains enabled in the renderer.
 - **Post-quantum signing:** Halborn-audited `@theqrl/mldsa87` (ML-DSA-87 / FIPS 204, NIST Level 5), run ONLY inside the signer process.
@@ -108,7 +108,7 @@ decision pending. See [the layout budget](THREAT_MODEL.md#transaction-pages-and-
   or later; Windows ia32 and Linux armv7l are unsupported.
 - Node `>=22.13.0` for the dev toolchain. The repo pins `22` (current LTS) in
   `.nvmrc`; run `nvm use`. (The packaged app runs on Electron's own bundled Node,
-  currently 24.23.0; this floor is only for building, testing, and packaging locally.)
+  currently 24.24.0; this floor is only for building, testing, and packaging locally.)
   `@types/node` stays at `^22` to enforce that development API floor.
 - A sibling `../myqrlwallet-frontend` checkout. The renderer is built FROM that
   directory (never vendored into this repo), so the desktop and frontend repos
@@ -400,7 +400,7 @@ migration), because every earlier release ran on testnet.
 Launch day:
 
 1. Fill in both mainnet pins in `NETWORKS` (`src/main/config.ts`).
-2. Bump the frontend revision the renderer is built from: `8e0f3e2` today in
+2. Bump the frontend revision the renderer is built from: `5bcbaac` today in
    `.github/workflows/ci.yml` and `docs/FRONTEND_INTEGRATION.md`. Pick a
    frontend release with mainnet support; one that lists only testnet fails
    the renderer check above.
@@ -420,7 +420,7 @@ Launch day:
 
 `npm run build:renderer:frontend -- --print-env` prints the renderer build
 environment and exits without building. `test/rendererEnv.test.ts` holds the
-testnet environment to the values desktop 1.4.14 ships.
+testnet environment to the values desktop 1.5.0 ships.
 
 ## Directory map
 
@@ -482,21 +482,20 @@ frontend source. The build installs its locked dependencies and builds it there,
 then stages the output into this desktop checkout.
 
 Current `dev` uses frontend revision
-`8e0f3e254001b7e0afa2891761567dcc451eec6e`, the merge commit of frontend #501
-on `main` (split recessed address action bar and immediate full Receive address
-on the QRL v2.0 RC1 Testnet). CI pins that same revision. Desktop 1.4.14 shipped
-with `b49df0729c86b7f38bbb636d5cc4b62b02427f79` (frontend #493); see the
-[1.4.14 release notes](CHANGELOG.md#1414---2026-12-12).
+`5bcbaac666300b1602f3ad506c3e4100c49f0eaa`, web wallet 3.5.0 (menu in rows, Tools
+page with Proof, settings in four groups). CI pins that same revision. Desktop
+1.4.14 shipped with `8e0f3e254001b7e0afa2891761567dcc451eec6e` (frontend #501);
+see the [1.5.0 release notes](CHANGELOG.md#150---2026-12-29).
 
 ### Dependency pins
 
-`@theqrl/web3` is pinned to an exact version (`6.0.0`, as in the web wallet):
+`@theqrl/web3` is pinned to an exact version (`6.1.0`, as in the web wallet):
 it encodes every transaction the signer signs and, since 6.0.0, signs its
 Keccak-512 digest for the test network with 64-byte hashes.
 `test/signer.txVectors.test.ts` compares the signed bytes with vectors recorded
 under 6.0.0 for chain 3151910, so run `npm test` after any bump.
 
-`package.json` keeps one override for it,
+`package.json` keeps one lasting override for it,
 `"@theqrl/web3-validator": { "zod": "$zod" }`. It is a dedupe guard. The
 validator pins zod exactly, and the override hands it the app's own `zod`
 range, which starts at that pin (`^4.6.7`). npm then installs a single copy,
@@ -506,14 +505,16 @@ show one version.
 The `@theqrl/mldsa87`, `@theqrl/wallet.js` and `@theqrl/qrl-cryptography`
 overrides went away with web3 2.0.0, which pins those hardened releases
 itself. Web3 still pins them exactly, so a crypto patch release published
-before the next web3 release needs a temporary override again.
+before the next web3 release needs a temporary override again. The entry
+`"@theqrl/mldsa87": "$@theqrl/mldsa87"` is one: `@theqrl/web3-qrl-accounts`
+6.1.0 and `@theqrl/qrl-cryptography` 0.3.3 pin 2.2.0, and the entry hands them
+the app's own 2.2.1, so the tree keeps one copy.
 
-`"ws@>=8.0.0 <=8.23.1": "8.23.1"` is such a temporary override:
-`@theqrl/web3-providers-ws` 2.0.0 pinned `ws` 8.22.0, which carries
-GHSA-37g9-w4hg-h9qr. Version 3.0.3, which web3 6.0.0 brings, pins `ws` 8.23.0,
-the first fixed release. Remove the entry by hand once that package asks for a
-fixed `ws` itself; the `isomorphic-ws` peer range also matches the key, so it
-does not retire on its own.
+`"ws@>=8.0.0 <=8.23.4": "8.23.4"` is another: `@theqrl/web3-providers-ws`
+3.1.0, which web3 6.1.0 brings, pins `ws` 8.23.1, which carries
+GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w. Remove the entry by hand once that
+package asks for a fixed `ws` itself; the `isomorphic-ws` peer range also
+matches the key, so it does not retire on its own.
 
 ## Packaging and signing
 
