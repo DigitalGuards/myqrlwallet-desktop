@@ -1,7 +1,7 @@
 # Electron 44 upgrade review
 
-This historical review covers Desktop 1.4.1 and Electron 44.7.0. Desktop 1.4.14
-uses Electron 44.12.1, Chromium 152.0.7977.169 and Node 24.23.0; see
+This historical review covers Desktop 1.4.1 and Electron 44.7.0. Desktop 1.5.0
+uses Electron 44.13.3, Chromium 152.0.7977.169 and Node 24.24.0; see
 [SECURITY.md](../SECURITY.md) for the current runtime baseline and limits.
 
 The desktop runtime moves from Electron 42.11.12 to 44.7.0, declared as

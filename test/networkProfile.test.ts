@@ -33,6 +33,10 @@ import { isRecord } from '../src/shared/guards';
 const TESTNET_GENESIS = '0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7';
 const TESTNET_QNS =
   'Q71D5194EaaBF33e753b9F5ae7375C9c77F063Ed0CB2908De65D0ba00354da0bf40403Eb0247A536760625Ca6AB9bBB58B875A72c8DCdB67FEDA2266580D05405';
+const TESTNET_PROOF =
+  'QBb0AEd05D273Bb217b555d43F7D1884559ADf47db3919e5DFc0Eb39E1ee27Bf892bd104500Fd1DD829cc7464A1C7f3fACF24218343B8F3b7dBFB051bB73C856A';
+const TESTNET_FACTORY =
+  'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424';
 const MAINNET_GENESIS = `0x${'ab'.repeat(64)}`;
 const ADDRESS = `Q${'ab'.repeat(64)}`;
 
@@ -54,6 +58,8 @@ test('the testnet row keeps the values every existing install runs on', () => {
     rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/rc1',
     rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/rc1',
     qnsRegistry: TESTNET_QNS,
+    proofContract: TESTNET_PROOF,
+    tokenFactory: TESTNET_FACTORY,
   });
   assert.ok(Object.isFrozen(NETWORKS) && Object.isFrozen(NETWORKS.testnet));
 });
@@ -68,6 +74,8 @@ test('the mainnet row is dormant: no pins, the mainnet proxy, no failover, its o
     rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/mainnet',
     rpcUrlSecondary: null,
     qnsRegistry: '',
+    proofContract: '',
+    tokenFactory: '',
   });
   assert.ok(Object.isFrozen(NETWORKS.mainnet));
 });
@@ -131,10 +139,14 @@ test('a pinned mainnet row selects its own pins, capability profile and data dir
     ['TESTNET_GENESIS_HASH', TESTNET_GENESIS],
     ['TESTNET_RPC_PATH', 'rc1'],
     ['TESTNET_QNS_REGISTRY', TESTNET_QNS],
+    ['TESTNET_PROOF_ADDRESS', TESTNET_PROOF],
+    ['TESTNET_FACTORY_ADDRESS', TESTNET_FACTORY],
     ['MAINNET_CHAIN_ID', '0x7'],
     ['MAINNET_GENESIS_HASH', MAINNET_GENESIS],
     ['MAINNET_RPC_PATH', 'mainnet'],
     ['MAINNET_QNS_REGISTRY', ''],
+    ['MAINNET_PROOF_ADDRESS', ''],
+    ['MAINNET_FACTORY_ADDRESS', ''],
   ]);
   assert.deepEqual(rendererNetworkValues(undefined, PINNED_MAINNET), [
     ['NETWORK_PROFILE', 'testnet'],
@@ -142,6 +154,8 @@ test('a pinned mainnet row selects its own pins, capability profile and data dir
     ['TESTNET_GENESIS_HASH', TESTNET_GENESIS],
     ['TESTNET_RPC_PATH', 'rc1'],
     ['TESTNET_QNS_REGISTRY', TESTNET_QNS],
+    ['TESTNET_PROOF_ADDRESS', TESTNET_PROOF],
+    ['TESTNET_FACTORY_ADDRESS', TESTNET_FACTORY],
   ]);
 });
 
@@ -214,6 +228,16 @@ test('a mainnet identity must be complete, well formed and differ from testnet',
       withMainnet({ chainId: 7, genesisHash: MAINNET_GENESIS, qnsRegistry: '0x1234' }),
       /QNS registry/,
     ],
+    [
+      'malformed proof contract',
+      withMainnet({ chainId: 7, genesisHash: MAINNET_GENESIS, proofContract: '0x1234' }),
+      /proof contract/,
+    ],
+    [
+      'malformed token factory',
+      withMainnet({ chainId: 7, genesisHash: MAINNET_GENESIS, tokenFactory: '0x1234' }),
+      /token factory/,
+    ],
   ];
   for (const [name, table, message] of refused) {
     assert.throws(() => resolveNetwork('mainnet', table), message, name);
@@ -234,6 +258,8 @@ test('a typo in the dormant mainnet row cannot stop a testnet build', () => {
       { rpcUrlSecondary: 'https://dev.qrlwallet.com/api/qrl-rpc/rc1' },
     ],
     ['malformed QNS registry', { qnsRegistry: '0x1234' }],
+    ['malformed proof contract', { proofContract: '0x1234' }],
+    ['malformed token factory', { tokenFactory: '0x1234' }],
     ['endpoint outside its path', { rpcUrl: 'https://rpc.example/' }],
   ];
   const testnet = resolveNetwork('testnet');

@@ -107,6 +107,12 @@ async function atomicWrite(p: string, contents: string): Promise<void> {
 
 // ---- wallet listing / lookup ------------------------------------------------
 
+export interface SeedListing {
+  seeds: EncryptedSeed[];
+  /** False when one of the two silent degradations below may hide a wallet. */
+  complete: boolean;
+}
+
 /** Every readable wallet envelope on disk, ordered by creation time.
  *
  * Error contract: this list is AUTHORITATIVE for consumers (the renderer
@@ -116,15 +122,17 @@ async function atomicWrite(p: string, contents: string): Promise<void> {
  * classic) would read as every wallet having been removed. Only two
  * degradations stay silent: a missing seeds directory (nothing provisioned
  * yet) and a file with corrupt CONTENT (unparsable/wrong shape), skipped so
- * one damaged envelope cannot hide the rest. */
-export async function listSeeds(): Promise<EncryptedSeed[]> {
+ * one damaged envelope cannot hide the rest. Both make the listing incomplete,
+ * for a consumer that would erase something for good. */
+export async function readSeedListing(): Promise<SeedListing> {
   let names: string[];
   try {
     names = await fs.readdir(seedsDir());
   } catch (err) {
-    if (errorCode(err) === 'ENOENT') return [];
+    if (errorCode(err) === 'ENOENT') return { seeds: [], complete: false };
     throw err;
   }
+  let complete = true;
   // Read every envelope concurrently rather than serially.
   const jsonNames = names.filter((name) => name.endsWith('.json'));
   const read = await Promise.all(
@@ -133,10 +141,12 @@ export async function listSeeds(): Promise<EncryptedSeed[]> {
         const raw = await fs.readFile(path.join(seedsDir(), name), 'utf8');
         try {
           const parsed: unknown = JSON.parse(raw);
-          return isEncryptedSeed(parsed) ? parsed : null;
+          if (isEncryptedSeed(parsed)) return parsed;
         } catch {
-          return null; // corrupt content: skip this envelope, keep the rest
+          // Not JSON: as corrupt as a wrong shape.
         }
+        complete = false; // corrupt content: skip this envelope, keep the rest
+        return null;
       } catch (err) {
         // Deleted between readdir and read (a concurrent removal): fine.
         if (errorCode(err) === 'ENOENT') return null;
@@ -147,7 +157,13 @@ export async function listSeeds(): Promise<EncryptedSeed[]> {
   const seeds = read.filter((s): s is EncryptedSeed => s !== null);
   // Fall back to 0 for a missing createdAt so the comparator never returns NaN
   // (a legacy/hand-edited envelope could lack it), keeping the sort stable.
-  return seeds.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  seeds.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  return { seeds, complete };
+}
+
+/** The envelopes of {@link readSeedListing} alone. */
+export async function listSeeds(): Promise<EncryptedSeed[]> {
+  return (await readSeedListing()).seeds;
 }
 
 export async function readSeedByAddress(address: string): Promise<EncryptedSeed | null> {

@@ -2,6 +2,56 @@
 
 All notable changes to the MyQRLWallet desktop app are documented here.
 
+## 1.5.0 - 2026-12-29
+
+### Added
+
+- Proof, a page under Tools. Pick a file or drop it on the window: the app
+  computes its fingerprint on this computer and asks the network whether an
+  account has sealed it with MyQRLProof, and when. "Seal this file" writes the
+  fingerprint to the network from the active account, through the trusted
+  confirmation like any other transaction. The file itself stays on the
+  computer. Files sealed here stay in a list that goes with its wallet (#147).
+
+### Changed
+
+- The bundled web wallet is frontend `5bcbaac`, web wallet 3.5.0 (1.4.14 carried
+  `8e0f3e2`). The side menu shows a word next to every icon. Tools holds
+  Contacts, dApps, Proof and Create a token. Settings has four groups: General,
+  Security, Data and About. Small text is easier to read over the background.
+- `@theqrl/web3` 6.1.0, `@theqrl/wallet.js` 6.4.0 and `@theqrl/mldsa87` 2.2.1,
+  as in the web wallet. The signing test vectors pass unchanged (#132).
+- The main process lowers the network's suggested tip before it applies the fee
+  level, to half of what the fee limits allow. One sender with a large tip on a
+  quiet network could make every send fail before (#145).
+
+### Fixed
+
+- Tokens and NFTs a user added could disappear from their lists on a later
+  start. They stay, and their balances are fresh right after a start. Lists
+  saved by earlier versions move once to a list for the current network: an
+  entry whose contract the network does not know is left out.
+- NFTs can be refreshed more than once in a session.
+- Create a token works. The app was built without the address of the token
+  factory, so the page could only answer that the factory contract is not
+  configured. The network table names it now, next to the name registry (#148).
+- Cancel in the trusted confirmation shows as declined. It showed as a failed
+  transaction before.
+- Accounts, Send and Create a token no longer greet the owner of a wallet as a
+  new user while the network cannot be reached.
+
+### Security
+
+- Electron 44.13.3 in the lockfile, and as the manifest's caret floor. 1.4.14
+  carried 44.12.1. It bundles Node 24.24.0; Chromium stays 152.0.7977.169. See
+  the [44.13.0](https://github.com/electron/electron/releases/tag/v44.13.0),
+  [44.13.1](https://github.com/electron/electron/releases/tag/v44.13.1),
+  [44.13.2](https://github.com/electron/electron/releases/tag/v44.13.2) and
+  [44.13.3](https://github.com/electron/electron/releases/tag/v44.13.3)
+  release notes.
+- `ws` 8.23.4 (GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w), and for the build
+  `vite` 7.3.8 (GHSA-p4f5-76q4-ffq7), `undici`, `tar` and `cross-spawn`.
+
 ## 1.4.14 - 2026-12-12
 
 ### Changed

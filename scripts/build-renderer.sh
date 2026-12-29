@@ -28,12 +28,13 @@
 # (src/main/config.ts frontendOrigins) in sync with these origins.
 #
 # The network comes from the build-time QRL_NETWORK_PROFILE: testnet (the
-# default) or mainnet. Its pins, RPC path and QNS default are read from the
-# network table in src/main/config.ts, the same row the main process pins, so
-# the renderer and the broker always ship one network. A profile without both
-# identity pins (mainnet before launch) stops this script before it installs
-# or builds anything. A mainnet build also checks the staged renderer for the
-# mainnet genesis hash and v3-mainnet, and stops when either is missing.
+# default) or mainnet. Its pins, RPC path and the addresses of the QNS, proof
+# and token factory contracts are read from the network table in
+# src/main/config.ts, the same row the main process pins, so the renderer and
+# the broker always ship one network. A profile without both identity pins
+# (mainnet before launch) stops this script before it installs or builds
+# anything. A mainnet build also checks the staged renderer for the mainnet
+# genesis hash and v3-mainnet, and stops when either is missing.
 #
 # `--print-env` prints the renderer build environment and the desktop CSP, then
 # exits without touching the frontend (test/rendererEnv.test.ts compares it).
@@ -69,15 +70,20 @@ QRL_NET_TESTNET_CHAIN_ID=''
 QRL_NET_TESTNET_GENESIS_HASH=''
 QRL_NET_TESTNET_RPC_PATH=''
 QRL_NET_TESTNET_QNS_REGISTRY=''
+QRL_NET_TESTNET_PROOF_ADDRESS=''
+QRL_NET_TESTNET_FACTORY_ADDRESS=''
 QRL_NET_MAINNET_CHAIN_ID=''
 QRL_NET_MAINNET_GENESIS_HASH=''
 QRL_NET_MAINNET_RPC_PATH=''
 QRL_NET_MAINNET_QNS_REGISTRY=''
+QRL_NET_MAINNET_PROOF_ADDRESS=''
+QRL_NET_MAINNET_FACTORY_ADDRESS=''
 while IFS='=' read -r key value; do
   case "${key}" in
     NETWORK_PROFILE | TESTNET_CHAIN_ID | TESTNET_GENESIS_HASH | TESTNET_RPC_PATH | \
-      TESTNET_QNS_REGISTRY | MAINNET_CHAIN_ID | MAINNET_GENESIS_HASH | MAINNET_RPC_PATH | \
-      MAINNET_QNS_REGISTRY)
+      TESTNET_QNS_REGISTRY | TESTNET_PROOF_ADDRESS | TESTNET_FACTORY_ADDRESS | \
+      MAINNET_CHAIN_ID | MAINNET_GENESIS_HASH | MAINNET_RPC_PATH | \
+      MAINNET_QNS_REGISTRY | MAINNET_PROOF_ADDRESS | MAINNET_FACTORY_ADDRESS)
       printf -v "QRL_NET_${key}" '%s' "${value}"
       ;;
     *)
@@ -144,6 +150,20 @@ if [[ -n "${VITE_V3_QNS_REGISTRY}" && "${VITE_V3_QNS_REGISTRY}" != "${QRL_NET_TE
   echo "[build-renderer] ERROR: VITE_V3_QNS_REGISTRY differs from the testnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without names." >&2
   exit 1
 fi
+# The contract of the renderer's Proof page, under the same rule: the network
+# table's address, or empty for a build without the page.
+export VITE_V3_PROOF_ADDRESS="${VITE_V3_PROOF_ADDRESS-${QRL_NET_TESTNET_PROOF_ADDRESS}}"
+if [[ -n "${VITE_V3_PROOF_ADDRESS}" && "${VITE_V3_PROOF_ADDRESS}" != "${QRL_NET_TESTNET_PROOF_ADDRESS}" ]]; then
+  echo "[build-renderer] ERROR: VITE_V3_PROOF_ADDRESS differs from the testnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without the Proof page." >&2
+  exit 1
+fi
+# The token factory of the renderer's Create a token page, under the same rule.
+# Without it the page can only answer that no factory is configured.
+export VITE_V3_FACTORY_ADDRESS="${VITE_V3_FACTORY_ADDRESS-${QRL_NET_TESTNET_FACTORY_ADDRESS}}"
+if [[ -n "${VITE_V3_FACTORY_ADDRESS}" && "${VITE_V3_FACTORY_ADDRESS}" != "${QRL_NET_TESTNET_FACTORY_ADDRESS}" ]]; then
+  echo "[build-renderer] ERROR: VITE_V3_FACTORY_ADDRESS differs from the testnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without token creation." >&2
+  exit 1
+fi
 if [[ "${VITE_NODE_ENV}" == "production" ]]; then
   RENDERER_RPC_BASE="${VITE_RPC_URL_PRODUCTION}"
   export VITE_V3_SERVER_URL="${VITE_SERVER_URL_PRODUCTION}"
@@ -166,6 +186,23 @@ if [[ "${QRL_NET_NETWORK_PROFILE}" == "mainnet" ]]; then
   export VITE_MAINNET_EXPLORER_URL="${VITE_MAINNET_EXPLORER_URL-}"
   # The mainnet QNS registry from the network table (empty: names off).
   export VITE_MAINNET_QNS_REGISTRY="${VITE_MAINNET_QNS_REGISTRY-${QRL_NET_MAINNET_QNS_REGISTRY}}"
+  # The mainnet proof contract from the network table (empty: no Proof page).
+  export VITE_MAINNET_PROOF_ADDRESS="${VITE_MAINNET_PROOF_ADDRESS-${QRL_NET_MAINNET_PROOF_ADDRESS}}"
+  # The mainnet token factory from the network table (empty: no token creation).
+  export VITE_MAINNET_FACTORY_ADDRESS="${VITE_MAINNET_FACTORY_ADDRESS-${QRL_NET_MAINNET_FACTORY_ADDRESS}}"
+  # All three under the testnet's rule: the network table's address, or empty.
+  if [[ -n "${VITE_MAINNET_QNS_REGISTRY}" && "${VITE_MAINNET_QNS_REGISTRY}" != "${QRL_NET_MAINNET_QNS_REGISTRY}" ]]; then
+    echo "[build-renderer] ERROR: VITE_MAINNET_QNS_REGISTRY differs from the mainnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without names." >&2
+    exit 1
+  fi
+  if [[ -n "${VITE_MAINNET_PROOF_ADDRESS}" && "${VITE_MAINNET_PROOF_ADDRESS}" != "${QRL_NET_MAINNET_PROOF_ADDRESS}" ]]; then
+    echo "[build-renderer] ERROR: VITE_MAINNET_PROOF_ADDRESS differs from the mainnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without the Proof page." >&2
+    exit 1
+  fi
+  if [[ -n "${VITE_MAINNET_FACTORY_ADDRESS}" && "${VITE_MAINNET_FACTORY_ADDRESS}" != "${QRL_NET_MAINNET_FACTORY_ADDRESS}" ]]; then
+    echo "[build-renderer] ERROR: VITE_MAINNET_FACTORY_ADDRESS differs from the mainnet row in src/main/config.ts NETWORKS; change it there, or export it empty to build without token creation." >&2
+    exit 1
+  fi
 fi
 
 # The reused frontend ships a <meta http-equiv="Content-Security-Policy"> tuned

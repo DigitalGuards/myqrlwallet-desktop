@@ -113,6 +113,10 @@ export interface NetworkTableEntry {
   readonly rpcUrlSecondary: string | null;
   /** QNS registry the renderer resolves .qrl names with; empty builds it without names. */
   readonly qnsRegistry: string;
+  /** Contract the renderer's Proof page seals files with; empty builds it without the page. */
+  readonly proofContract: string;
+  /** Contract the renderer's Create a token page calls; empty builds it without token creation. */
+  readonly tokenFactory: string;
 }
 
 /**
@@ -148,6 +152,12 @@ export const NETWORKS: Readonly<Record<NetworkProfileName, NetworkTableEntry>> =
     // RC1 carries it at the same address with the same code as chain 3151910.
     qnsRegistry:
       'Q71D5194EaaBF33e753b9F5ae7375C9c77F063Ed0CB2908De65D0ba00354da0bf40403Eb0247A536760625Ca6AB9bBB58B875A72c8DCdB67FEDA2266580D05405',
+    // The MyQRLProof contract, the one myqrlproof.com reads.
+    proofContract:
+      'QBb0AEd05D273Bb217b555d43F7D1884559ADf47db3919e5DFc0Eb39E1ee27Bf892bd104500Fd1DD829cc7464A1C7f3fACF24218343B8F3b7dBFB051bB73C856A',
+    // The QRC20 token factory qrlwallet.com uses for Create a token.
+    tokenFactory:
+      'Qcfc5f3242cE7d413F308D4181fd45D441d535298d78fd2d26833c2650408f636B46590dc10D23221480eFac958705Ba6C266eEB16B5aeafA64202715Adc84424',
   }),
   mainnet: Object.freeze({
     networkProfile: 'v3-mainnet',
@@ -158,6 +168,8 @@ export const NETWORKS: Readonly<Record<NetworkProfileName, NetworkTableEntry>> =
     rpcUrl: 'https://qrlwallet.com/api/qrl-rpc/mainnet',
     rpcUrlSecondary: null,
     qnsRegistry: '',
+    proofContract: '',
+    tokenFactory: '',
   }),
 });
 
@@ -175,7 +187,7 @@ export interface PinnedNetwork extends NetworkTableEntry {
 export class NetworkProfileError extends Error {}
 
 const GENESIS_HASH_RE = /^0x[0-9a-f]{128}$/;
-const QNS_REGISTRY_RE = /^(?:Q[0-9a-fA-F]{128})?$/;
+const OPTIONAL_CONTRACT_RE = /^(?:Q[0-9a-fA-F]{128})?$/;
 
 /** Reads a QRL_NETWORK_PROFILE value. Unset or empty selects testnet. */
 export function networkProfileName(value: unknown): NetworkProfileName {
@@ -215,8 +227,14 @@ export function resolveNetwork(
   if (!GENESIS_HASH_RE.test(genesisHash)) {
     throw new NetworkProfileError(`The ${profile} genesis hash must be a lowercase 64-byte hash.`);
   }
-  if (!QNS_REGISTRY_RE.test(entry.qnsRegistry)) {
+  if (!OPTIONAL_CONTRACT_RE.test(entry.qnsRegistry)) {
     throw new NetworkProfileError(`The ${profile} QNS registry must be empty or a QRL address.`);
+  }
+  if (!OPTIONAL_CONTRACT_RE.test(entry.proofContract)) {
+    throw new NetworkProfileError(`The ${profile} proof contract must be empty or a QRL address.`);
+  }
+  if (!OPTIONAL_CONTRACT_RE.test(entry.tokenFactory)) {
+    throw new NetworkProfileError(`The ${profile} token factory must be empty or a QRL address.`);
   }
   if (!entry.rpcUrl.endsWith(`/${entry.rpcPath}`)) {
     throw new NetworkProfileError(`The ${profile} RPC endpoint must end with /${entry.rpcPath}.`);
@@ -302,6 +320,8 @@ export function rendererNetworkValues(
     ['TESTNET_GENESIS_HASH', testnet.genesisHash],
     ['TESTNET_RPC_PATH', testnet.rpcPath],
     ['TESTNET_QNS_REGISTRY', testnet.qnsRegistry],
+    ['TESTNET_PROOF_ADDRESS', testnet.proofContract],
+    ['TESTNET_FACTORY_ADDRESS', testnet.tokenFactory],
   ];
   if (network.profile === 'mainnet') {
     values.push(
@@ -309,6 +329,8 @@ export function rendererNetworkValues(
       ['MAINNET_GENESIS_HASH', network.genesisHash],
       ['MAINNET_RPC_PATH', network.rpcPath],
       ['MAINNET_QNS_REGISTRY', network.qnsRegistry],
+      ['MAINNET_PROOF_ADDRESS', network.proofContract],
+      ['MAINNET_FACTORY_ADDRESS', network.tokenFactory],
     );
   }
   return values;

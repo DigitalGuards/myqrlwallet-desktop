@@ -7,7 +7,7 @@ the cost of accessing a saved KEK. The password-derived Argon2id KEK protects
 stolen wallet envelopes while the attacker lacks that KEK. Whoever obtains
 the KEK can decrypt both recovery envelopes without the password.
 
-Runtime baseline: Electron 44, locked to 44.12.1 (Chromium 152.0.7977.169, Node 24.23.0).
+Runtime baseline: Electron 44, locked to 44.13.3 (Chromium 152.0.7977.169, Node 24.24.0).
 The [upgrade review](docs/ELECTRON_44_UPGRADE.md) covers the Electron 43/44
 changes against these boundaries.
 The [1.4.3 security notes](CHANGELOG.md#143---2026-10-22) distinguish the
@@ -218,7 +218,8 @@ design).
   The pinned renderer has no executable public IPFS fallback or explorer-host
   image dependency. Artwork from other hosts uses the existing placeholder,
   including in the Add NFT picker. `worker-src 'self'` permits the
-  bundled crypto worker and blocks generated blob workers. Other directives
+  bundled workers (wallet crypto, and the file fingerprint of the Proof page)
+  and blocks generated blob workers. Other directives
   retain their values. Allowed backend/RPC/explorer/relay URLs can still carry
   secrets in requests, including CSS image requests to allowed destinations.
   Automatic DNS prefetch is disabled by header/meta; explicit DNS/preconnect
@@ -622,12 +623,18 @@ fallback logs a warning.
   repeats the max cost on its own line of the bold message.
 - Buys: the 2x base-fee headroom keeps a transaction includable through
   several full blocks of base-fee rises; unused headroom is refunded.
+- Control: main lowers the suggested tip before it applies the fee level, to
+  half of the larger of 20 x base fee and 50 Gplanck, and never above 500
+  Gplanck (`capSuggestedTip`, `src/main/rpc.ts`), so one sender with a large
+  tip on a quiet chain cannot make every build fail. The `qrl_gasPrice`
+  fallback caps its tip the same way, at 25 Gplanck. The cap only lowers.
 - Control: main refuses a fee quote of its own above the web wallet's ceilings
   (`feeQuoteViolation`, `src/main/rpc.ts`): a tip above 20 x base fee or 50
   Gplanck, whichever is larger; a max fee above 10 x base fee plus that tip
   allowance; and, whatever the base fee, a tip above 1,000 Gplanck or a max
   fee above 10,000 Gplanck. The `qrl_gasPrice` fallback reports no base fee,
-  so only the two absolute ceilings apply to it. A refused quote stops the
+  so only the two absolute ceilings apply to it here. With the cap above, a
+  refusal means a base fee or gas price beyond the ceilings. It stops the
   build with `FeeQuoteOutOfPolicyError` and no fallback quote. There is no
   override: no setting, variable or request field lifts a ceiling.
 - Limit: the RPC endpoint is trusted for fee levels inside those ceilings, as
