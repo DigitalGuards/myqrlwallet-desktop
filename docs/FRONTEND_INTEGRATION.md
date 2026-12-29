@@ -316,10 +316,13 @@ Autolock state reaches the wallet UI through `onLockStateChanged`.
 ## Build the bundled renderer
 
 The desktop `dev` branch uses frontend revision
-`8e0f3e254001b7e0afa2891761567dcc451eec6e`, the merge commit of frontend #501
-on `main`. It adds the split recessed address action bar on Home and opens the
-Receive popup with the full grouped address visible immediately, building on
-`b49df0729c86b7f38bbb636d5cc4b62b02427f79` (frontend #493, shipped in Desktop
+`5bcbaac666300b1602f3ad506c3e4100c49f0eaa`, web wallet 3.5.0. It adds the menu in
+rows, the Tools page with Contacts, dApps, Proof and Create a token, settings in
+four groups, and saved tokens and NFTs that belong to the network they were
+added on. It builds on `8e0f3e254001b7e0afa2891761567dcc451eec6e` (frontend #501,
+shipped in Desktop 1.4.14), which added the split recessed address action bar on
+Home and the Receive popup with the full grouped address, and on
+`b49df0729c86b7f38bbb636d5cc4b62b02427f79` (frontend #493, in the first build of
 1.4.14): the web wallet on the QRL Foundation's QRL v2.0 RC1 Testnet, chain
 32382. Built for that chain it names the network "RC1 Testnet" and reads
 transaction history from the wallet API's `rc1` route. It contains `7df43df`,
